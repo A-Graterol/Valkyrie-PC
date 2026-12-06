@@ -1,0 +1,60 @@
+<div align="center">
+  <img src="ui/valkyrie_logo.png" alt="Valkyrie-PC Logo" width="140" />
+  <h1>🛡️ Valkyrie-PC</h1>
+  <p><strong>Suite universal todo-en-uno de optimización, telemetría, privacidad y diagnóstico para Windows 10/11 (x64)</strong></p>
+  <p>Construida con <strong>Rust + Win32 API + WebView2</strong> en un binario ultrarrápido de ~2.7 MB sin dependencias externas.</p>
+</div>
+
+---
+
+## ✨ Características Principales (v8.4.0 Pro)
+
+| Módulo | Capacidades |
+|---|---|
+| **01 · Telemetría & Térmica** | CPU por núcleo/hilo, GPU universal (**AMD ADL, NVIDIA NVML, Intel**), RAM, discos, sensores SMART avanzados (desgaste TBW, horas, errores), monitores Hz, salud de batería en laptops y detector de cuello de botella. |
+| **02 · Procesos & Prioridad** | Cierre instantáneo, fijar ejecutable en GPU dedicada (DirectX) y ajuste nativo Win32 de prioridad CPU (Alta/Normal). |
+| **03 · Arranque Total (Admin)** | Gestión unificada de Registro (`HKCU`/`HKLM`), Tareas Programadas y carpetas Startup con pausa reversible. |
+| **04 · Red & Ping Gaming** | Ping multi-destino con jitter/pérdida, reparación DNS/Winsock y radar de apps activas. |
+| **05 · Limpieza por Carpeta** | Escaneo granular paralelo con lista blanca (whitelist) protegida. |
+| **06 · Programas y Desinstalar** | Desinstalador estándar y forzado con detector de residuos (leftovers) + actualizaciones `winget`. |
+| **07 · Explorador de Discos** | Navegador rápido de unidades locales/USB/SMB, buscador de archivos gigantes y duplicados. |
+| **08 · Caja Negra Forense** | Registro 24/7 de picos de CPU/RAM/GPU/ping + eventos críticos de Windows. |
+| **09 · Asistente IA Universal** | Soporta **Google Gemini API**, **OpenAI / Groq / OpenRouter**, **Ollama local** y **Motor Forense Offline**. |
+| **10 · Personalización & Perfiles** | 5 temas de superficie, paleta `Ctrl+K`, 3 modos de sidebar, Mini-HUD flotante modular, idiomas **ES / EN / PT** y Auto-Updater vía GitHub Releases. |
+| **11 · Biblioteca Gaming** | Detecta **Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA y Battle.net**, mueve juegos con Junctions sin reinstalar, limpiador universal de shaders y tracker de sesiones. |
+| **12 · Tweaks, Bench & Puertos** | Tweaks gaming 100% reversibles, benchmark CPU/Disco/LAN con exportación HTML y auditor de puertos TCP abiertos. |
+| **13 · Limpieza Profunda & Reparación** | Caché de navegadores (cookies/contraseñas intactas), desinstalador de bloatware AppX, **Treemap visual**, carpetas vacías/accesos rotos, backup universal, reparador Windows Update/Store y limpiador seguro de registro con respaldo `.reg`. |
+| **14 · Red, Privacidad & Seguridad** | **Speedtest integrado**, tráfico por app, monitor de cámara/micrófono/portapapeles, escudo de privacidad Windows (6 switches reversibles), **SHA-256 + VirusTotal**, editor visual de `hosts` y auditor USB/PnP. |
+| **15 · Móvil LAN, PATH & BSOD** | **Control remoto móvil por WiFi con PIN**, editor visual de variables `PATH` y analizador de pantallazos azules (`Minidump` + Event Log). |
+
+---
+
+## 📦 Descarga e Instalación
+
+Descarga la última versión desde **[Releases](https://github.com/A-Graterol/Valkyrie-PC/releases/latest)**:
+
+- **Instalador Windows x64 (`.exe`):** `Valkyrie-PC-Setup-v8.4.0.exe` (instalación guiada ES/EN/PT con accesos directos y desinstalador).
+- **Versión Portable (`.zip`):** `Valkyrie-PC-v8.4-Portable.zip` (descomprimir y ejecutar `valkyrie_studio.exe`).
+
+---
+
+## 🛠️ Compilación desde el código fuente
+
+Requisitos: Rust (`x86_64-pc-windows-gnu` o MSVC) y Windows 10/11 con WebView2.
+
+```powershell
+cd rust_studio
+cargo build --release
+```
+
+Para generar el instalador `.exe` profesional con Inno Setup 6:
+
+```powershell
+iscc dist\Valkyrie-PC-Setup.iss
+```
+
+---
+
+<div align="center">
+  Desarrollado por <a href="https://a-graterol.github.io">A-Graterol</a>
+</div>

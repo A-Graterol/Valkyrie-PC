@@ -1,0 +1,25 @@
+# Rust / Cargo
+rust_studio/target/
+*.pdb
+*.old.exe
+valkyrie_studio.exe
+
+# Distribución compilada (subir en GitHub Releases, no en el árbol Git)
+dist/output/
+dist/stage_portable/
+dist/*.zip
+dist/*.exe
+
+# Datos locales del usuario y backups personales
+data/
+logs/
+*.log
+*.bak
+
+# Python / entorno local legacy
+.venv/
+__pycache__/
+*.pyc
+hint-report/
+.DS_Store
+Thumbs.db
