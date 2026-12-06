@@ -3,6 +3,7 @@
 mod apps_manager;
 mod bridge;
 mod disk_explorer;
+mod embedded_ui;
 mod jarvis_chat;
 mod phase_b;
 mod phase_c;
@@ -819,7 +820,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         if let Ok(bytes) = std::fs::read(&ui_file) {
             send_http_response(stream, 200, "text/html; charset=utf-8", &bytes);
         } else {
-            send_http_response(stream, 200, "text/html; charset=utf-8", b"<h1>UI file missing</h1>");
+            send_http_response(stream, 200, "text/html; charset=utf-8", embedded_ui::INDEX_HTML);
         }
         return;
     }
@@ -829,7 +830,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         if let Ok(bytes) = std::fs::read(&ico) {
             send_http_response(stream, 200, "image/x-icon", &bytes);
         } else {
-            send_http_response(stream, 200, "image/x-icon", b"");
+            send_http_response(stream, 200, "image/x-icon", embedded_ui::FAVICON_ICO);
         }
         return;
     }
@@ -839,7 +840,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         if let Ok(bytes) = std::fs::read(&png) {
             send_http_response(stream, 200, "image/png", &bytes);
         } else {
-            send_http_response(stream, 404, "text/plain", b"logo missing");
+            send_http_response(stream, 200, "image/png", embedded_ui::LOGO_PNG);
         }
         return;
     }
@@ -855,6 +856,10 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
             let svg = StudioSettings::ui_dir().join("icons").join(fname);
             if let Ok(bytes) = std::fs::read(&svg) {
                 send_http_response(stream, 200, "image/svg+xml; charset=utf-8", &bytes);
+                return;
+            }
+            if let Some(bytes) = embedded_ui::embedded_icon(fname) {
+                send_http_response(stream, 200, "image/svg+xml; charset=utf-8", bytes);
                 return;
             }
         }
@@ -1603,17 +1608,30 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
 
         ("GET", "/api/app/version") => {
             let feed = state.lock().unwrap().settings.update_feed_url.clone();
-            let upd = phase_e::check_for_updates("8.4.0-Pro", &feed);
+            let upd = phase_e::check_for_updates("8.5.0-Pro", &feed);
             send_json(stream, json!({
                 "ok": true,
                 "current_version": upd.current_version,
                 "latest_version": upd.latest_version,
                 "update_available": upd.update_available,
                 "download_url": upd.download_url,
+                "installer_url": upd.installer_url,
                 "notes": upd.notes,
                 "channel": "Release",
                 "status": upd.status
             }));
+        }
+
+        ("POST", "/api/app/apply-update") => {
+            let v = serde_json::from_slice::<serde_json::Value>(body_slice).unwrap_or(json!({}));
+            let inst_url = v.get("installer_url").and_then(|x| x.as_str()).unwrap_or("");
+            match phase_e::download_and_apply_update(inst_url) {
+                Ok(msg) => {
+                    send_json(stream, json!({ "ok": true, "message": msg }));
+                    let _ = proxy.send_event(UserEvent::ForceQuit);
+                }
+                Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
+            }
         }
 
         // =====================================================================

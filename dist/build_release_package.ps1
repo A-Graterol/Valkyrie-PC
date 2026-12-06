@@ -1,9 +1,9 @@
-# Empaquetador de distribución para Valkyrie-PC (Portable ZIP + Instalador)
+﻿# Empaquetador de distribución para Valkyrie-PC (Portable ZIP + Instalador)
 $ErrorActionPreference = "Stop"
 $root = "P:\Analizador de pc"
 $dist = Join-Path $root "dist"
 $stage = Join-Path $dist "stage_portable"
-$zipOut = Join-Path $dist "Valkyrie-PC-v8.4-Portable.zip"
+$zipOut = Join-Path $dist "Valkyrie-PC-v8.5-Portable.zip"
 
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "ui") | Out-Null

@@ -6,6 +6,9 @@ fn main() {
     println!("cargo:rerun-if-changed=valkyrie_studio.manifest");
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=../ui/valkyrie_pc.ico");
+    println!("cargo:rerun-if-changed=../ui/valkyrie_logo.png");
+    println!("cargo:rerun-if-changed=../ui/index.html");
+    println!("cargo:rerun-if-changed=../ui/icons");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let res_obj = out_dir.join("valkyrie_res.o");

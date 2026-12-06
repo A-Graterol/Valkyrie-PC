@@ -1295,6 +1295,7 @@
 
     /* FASE C: Treemap + listas con scroll */
     .list-scroll { max-height: 260px; overflow-y: auto; padding-right: 4px; }
+    .is-hidden { display: none; }
     .treemap-box {
       display: flex;
       flex-wrap: wrap;
@@ -1351,7 +1352,7 @@
         <img src="/logo.png" alt="Valkyrie-PC" class="brand-logo-img" />
         <div>
           <div class="brand-title">Valkyrie-PC</div>
-          <div class="brand-sub">ENGINE v8.4 PRO · TELEMETRÍA · GAMING · PRIVACIDAD · IA UNIVERSAL</div>
+          <div class="brand-sub">ENGINE v8.5 PRO · TELEMETRÍA · GAMING · PRIVACIDAD · IA UNIVERSAL</div>
         </div>
       </div>
 
@@ -1366,6 +1367,7 @@
         </div>
 
         <div class="win-controls">
+          <button type="button" class="btn btn-emerald btn-sm is-hidden" id="btn-apply-update" title="Descargar e instalar nueva versión">🆕 Actualizar</button>
           <button type="button" class="btn btn-sm" id="btn-open-cmdk" title="Paleta de Comandos (Ctrl+K)">⌘K</button>
           <button type="button" class="btn btn-sm" id="btn-enter-minihud" title="Modo Mini-HUD flotante">◱ Mini-HUD</button>
           <button type="button" class="win-btn" id="btn-win-min" title="Minimizar">─</button>
@@ -4078,18 +4080,343 @@
     const btnSaveAiUpd = document.getElementById("btn-save-ai-upd");
     if (btnSaveAiUpd) btnSaveAiUpd.addEventListener("click", () => saveAllSettings());
 
+    // =========================================================================
+    // MOTOR I18N COMPLETO ES / EN / PT (TODAS LAS 15 VISTAS, SUBMENÚS Y BOTONES)
+    // =========================================================================
+    const I18N_PHRASES = {
+      en: {
+        "MÓDULOS DE INGENIERÍA": "ENGINEERING MODULES",
+        "⚡ Gaming Boost Ahora": "⚡ Gaming Boost Now",
+        "🧹 Liberar RAM Inactiva": "🧹 Free Idle RAM",
+        "📡 Enviar Parte a Telegram": "📡 Send Telegram Report",
+        "Centro de Telemetría, Térmica y Salud SMART": "Telemetry, Thermals & SMART Health Center",
+        "Monitor Universal de Hardware · CPU, GPU (AMD/NVIDIA/Intel), RAM, Discos y Red": "Universal Hardware Monitor · CPU, GPU (AMD/NVIDIA/Intel), RAM, Drives & Network",
+        "Gestor Interactivo de Procesos y Afinidad GPU": "Interactive Process Manager & GPU Affinity",
+        "Cierra procesos al instante, abre su ubicación o fíjalos en tu GPU dedicada.": "Kill processes instantly, open file location, or bind to dedicated GPU.",
+        "Control Total de Inicio, Tareas y Servicios (Admin)": "Full Startup, Tasks & Services Manager (Admin)",
+        "Detén o activa cualquier arranque de Usuario, Sistema (HKLM/WOW64), ProgramData, Tareas o Servicios.": "Disable or enable any User, System (HKLM/WOW64), ProgramData, Task or Service startup item.",
+        "Radar de Ping, Jitter Gaming y Apps Conectadas": "Gaming Ping Radar, Jitter & Connected Apps",
+        "Distingue en segundos si un tirón en partida viene de tu PC o de congestión en tu Router / Internet.": "Detect in seconds if in-game stutter comes from your PC or Router / Internet congestion.",
+        "Limpieza Granular Carpeta por Carpeta + Lista Blanca": "Granular Folder-by-Folder Cleaner + Whitelist",
+        "Despliega cada caché para abrir, proteger o borrar subcarpetas individuales en paralelo con Rust.": "Expand each cache to open, protect, or delete individual subfolders in parallel with Rust.",
+        "Aplicaciones Instaladas y Desinstalador Oficial": "Installed Applications & Official Uninstaller",
+        "Explorador de Discos y Carpetas (Todos los Discos)": "Drive & Folder Explorer (All Drives)",
+        "Caja Negra Forense (Últimos 5 Minutos + Visor 24h)": "Forensic Blackbox (Last 5 Minutes + 24h Event Viewer)",
+        "Registra automáticamente picos de CPU, RAM, GPU, calor y lagazos de red junto con errores críticos de Windows.": "Automatically logs CPU, RAM, GPU, heat, and network lag spikes along with Windows critical errors.",
+        "Chat Directo con JARVIS IA × VALKYRIE": "Direct AI Chat × VALKYRIE",
+        "Dual GPU, Personalización Visual y Perfiles Automáticos": "Dual GPU, Visual Customization & Auto Profiles",
+        "Controla la integrada de tu iGPU, cambia colores en vivo y configura Auto-Game Boost.": "Control integrated GPU, customize live themes, and configure Auto-Game Boost.",
+        "Biblioteca Universal de Juegos y Mover C: ↔ E:": "Universal Game Library & Move Between Drives",
+        "Laboratorio Valkyrie-PC: Tweaks Gaming, Benchmark y Seguridad": "Valkyrie-PC Lab: Gaming Tweaks, Benchmark & Security",
+        "Optimiza Windows 10/11 de forma 100% reversible, mide velocidad real de CPU/Discos/LAN y audita puertos abiertos.": "Optimize Windows 10/11 100% reversibly, benchmark CPU/Drives/LAN, and audit open ports.",
+        "Limpieza Profunda, Discos y Reparación de Windows": "Deep Clean, Drives & Windows Repair",
+        "Navegadores, bloatware, mapa visual de disco, carpetas vacías, backups universales, Windows Update y registro huérfano — todo con confirmación y respaldo.": "Browsers, bloatware, visual disk treemap, empty folders, universal backups, Windows Update & orphan registry — all with confirmation and backup.",
+        "Red, Privacidad y Seguridad Avanzada": "Network, Privacy & Advanced Security",
+        "Speedtest integrado, tráfico por app, monitor de cámara/micrófono, escudo de privacidad reversible, SHA-256 + VirusTotal, editor Hosts y auditor USB.": "Built-in speedtest, per-app traffic, camera/mic monitor, reversible privacy shield, SHA-256 + VirusTotal, Hosts editor & USB auditor.",
+        "Productividad, Control Móvil LAN y Diagnóstico BSOD": "Productivity, Mobile LAN Control & BSOD Diagnostics",
+        "Controla tu PC desde el teléfono en tu WiFi con PIN, edita las variables PATH visualmente y analiza pantallazos azules (Minidumps).": "Control your PC from your phone on WiFi with a PIN, edit PATH variables visually, and analyze Blue Screens (Minidumps).",
+        "⏸ Pausar Gráficas": "⏸ Pause Charts",
+        "👁 Tarjetas": "👁 Cards",
+        "⚖️ Equilibrado": "⚖️ Balanced",
+        "⚡ Alto Rend.": "⚡ High Perf.",
+        "🔥 Máximo": "🔥 Ultimate",
+        "🤫 Silencio": "🤫 Silent",
+        "🎬 Creador": "🎬 Creator",
+        "📡 Stream": "📡 Stream",
+        "🔄 Actualizar": "🔄 Refresh",
+        "🔄 Recargar": "🔄 Reload",
+        "🔄 Re-escanear": "🔄 Re-scan",
+        "🔍 Re-escanear": "🔍 Re-scan",
+        "🔄 Re-Escanear Apps": "🔄 Re-Scan Apps",
+        "🔄 Re-Escanear Juegos": "🔄 Re-Scan Games",
+        "🔍 Re-Escanear Hilos Rust": "🔍 Re-Scan Rust Threads",
+        "🔄 Revisar": "🔄 Check",
+        "🔍 Analizar": "🔍 Analyze",
+        "🔍 Detectar": "🔍 Detect",
+        "🔍 Buscar huérfanos": "🔍 Find Orphans",
+        "🔍 Escanear Puertos Ahora": "🔍 Scan Ports Now",
+        "🔄 Escanear Periféricos": "🔄 Scan Peripherals",
+        "🔄 Recargar PATH": "🔄 Reload PATH",
+        "🔄 Buscar Actualización": "🔄 Check Updates",
+        "🔄 Actualizar Caja Negra": "🔄 Refresh Blackbox",
+        "🌐 Reparar Red / Flush DNS": "🌐 Repair Network / Flush DNS",
+        "🔥 Limpiar Shaders GPU (AMD/NV/Intel)": "🔥 Clean GPU Shaders (AMD/NV/Intel)",
+        "🩺 Diagnóstico Salud Windows (DISM)": "🩺 Windows Health Check (DISM)",
+        "🩺 Auditar ahora": "🩺 Audit Now",
+        "🧹 Limpiar seleccionados": "🧹 Clean Selected",
+        "🗑️ Limpiar Marcadas": "🗑️ Clean Checked",
+        "🗑 Limpiar seleccionados": "🗑 Clean Selected",
+        "🗑 Quitar seleccionadas": "🗑 Remove Selected",
+        "🗑 Eliminar seleccionados": "🗑 Delete Selected",
+        "🧱 Visualizar": "🧱 Visualize",
+        "💾 Ejecutar Backup": "💾 Run Backup",
+        "💾 Guardar Preferencias": "💾 Save Preferences",
+        "💾 Guardar IA & Updater": "💾 Save AI & Updater",
+        "🛠️ Reparar Ahora": "🛠️ Repair Now",
+        "🚀 Medir Velocidad": "🚀 Run Speedtest",
+        "🚀 Benchmark Rápido": "🚀 Quick Benchmark",
+        "📄 Exportar HTML": "📄 Export HTML",
+        "♻️ Restaurar Fábrica": "♻️ Restore Defaults",
+        "▶ Ejecutar Mantenimiento Ahora": "▶ Run Maintenance Now",
+        "🧹 Limpiar Portapapeles": "🧹 Clear Clipboard",
+        "🧬 Calcular": "🧬 Compute",
+        "➕ Añadir": "➕ Add",
+        "➕ Añadir al PATH": "➕ Add to PATH",
+        "▶ Activar LAN": "▶ Start LAN",
+        "⏹ Detener": "⏹ Stop",
+        "🧭 Asistente Inicial": "🧭 Setup Wizard",
+        "⬆️ Actualizaciones (winget)": "⬆️ Updates (winget)",
+        "⚙️ Desinstalador Windows": "⚙️ Windows Uninstaller",
+        "🔥 Top 30 Gigantes": "🔥 Top 30 Largest",
+        "🧬 Duplicados": "🧬 Duplicates",
+        "Enviar →": "Send →",
+        "Confirmar": "Confirm",
+        "Cancelar": "Cancel",
+        "Cerrar": "Close",
+        "APLICACIÓN": "APPLICATION",
+        "APLICACIÓN / JUEGO": "APPLICATION / GAME",
+        "PROCESO (PID)": "PROCESS (PID)",
+        "ACCIÓN": "ACTION",
+        "ACCIONES": "ACTIONS",
+        "ESTADO": "STATUS",
+        "DISPOSITIVO": "DEVICE",
+        "CLASE": "CLASS",
+        "FABRICANTE": "MANUFACTURER",
+        "PUERTO": "PORT",
+        "DIRECCIÓN": "ADDRESS",
+        "CARPETA / ARCHIVO": "FOLDER / FILE",
+        "PESO REAL": "ACTUAL SIZE",
+        "PESO / TAMAÑO": "SIZE",
+        "PROGRAMA / SERVICIO": "PROGRAM / SERVICE",
+        "ORIGEN": "SOURCE",
+        "RUTA / COMANDO": "PATH / COMMAND",
+        "JUEGO": "GAME",
+        "PLATAFORMA": "PLATFORM",
+        "UNIDAD": "DRIVE",
+        "DISCO": "DISK",
+        "🌐 CACHÉ DE NAVEGADORES": "🌐 BROWSER CACHE",
+        "🗑️ BLOATWARE DE WINDOWS": "🗑️ WINDOWS BLOATWARE",
+        "🧱 MAPA VISUAL DE DISCO (TREEMAP)": "🧱 VISUAL DISK MAP (TREEMAP)",
+        "📁 CARPETAS VACÍAS & ACCESOS ROTOS": "📁 EMPTY FOLDERS & BROKEN SHORTCUTS",
+        "💾 BACKUP UNIVERSAL (LOCAL · USB · RED)": "💾 UNIVERSAL BACKUP (LOCAL · USB · LAN)",
+        "🛠️ REPARAR WINDOWS UPDATE & STORE": "🛠️ REPAIR WINDOWS UPDATE & STORE",
+        "🗝️ REGISTRO: PROGRAMAS FANTASMA": "🗝️ REGISTRY: GHOST PROGRAMS",
+        "🚀 SPEEDTEST INTEGRADO": "🚀 BUILT-IN SPEEDTEST",
+        "📶 TRÁFICO & CONEXIONES POR APP": "📶 PER-APP TRAFFIC & CONNECTIONS",
+        "📷 CÁMARA, MICRÓFONO & PORTAPAPELES": "📷 CAMERA, MIC & CLIPBOARD",
+        "🛡️ ESCUDO DE PRIVACIDAD WINDOWS": "🛡️ WINDOWS PRIVACY SHIELD",
+        "🧬 VERIFICADOR SHA-256 & VIRUSTOTAL": "🧬 SHA-256 HASH & VIRUSTOTAL",
+        "🌐 EDITOR VISUAL ARCHIVO HOSTS": "🌐 VISUAL HOSTS FILE EDITOR",
+        "🔌 AUDITOR DE USB Y PERIFÉRICOS (PNP)": "🔌 USB & PERIPHERALS AUDITOR (PNP)",
+        "📱 CONTROL MÓVIL LAN WEB (CON PIN)": "📱 MOBILE LAN WEB CONTROL (WITH PIN)",
+        "💥 ANALIZADOR DE PANTALLAZOS AZULES (BSOD)": "💥 BLUE SCREEN (BSOD) ANALYZER",
+        "🛤️ EDITOR VISUAL DE VARIABLES PATH (USUARIO Y SISTEMA)": "🛤️ VISUAL PATH EDITOR (USER & SYSTEM)",
+        "🤖 ASISTENTE IA UNIVERSAL & AUTO-UPDATER": "🤖 UNIVERSAL AI ASSISTANT & AUTO-UPDATER"
+      },
+      pt: {
+        "MÓDULOS DE INGENIERÍA": "MÓDULOS DE ENGENHARIA",
+        "⚡ Gaming Boost Ahora": "⚡ Gaming Boost Agora",
+        "🧹 Liberar RAM Inactiva": "🧹 Liberar RAM Inativa",
+        "📡 Enviar Parte a Telegram": "📡 Enviar Relatório Telegram",
+        "Centro de Telemetría, Térmica y Salud SMART": "Centro de Telemetria, Térmica e Saúde SMART",
+        "Monitor Universal de Hardware · CPU, GPU (AMD/NVIDIA/Intel), RAM, Discos y Red": "Monitor Universal de Hardware · CPU, GPU (AMD/NVIDIA/Intel), RAM, Discos e Rede",
+        "Gestor Interactivo de Procesos y Afinidad GPU": "Gerenciador Interativo de Processos e Afinidade GPU",
+        "Cierra procesos al instante, abre su ubicación o fíjalos en tu GPU dedicada.": "Encerre processos na hora, abra o local ou fixe na GPU dedicada.",
+        "Control Total de Inicio, Tareas y Servicios (Admin)": "Controle Total de Inicialização, Tarefas e Serviços (Admin)",
+        "Detén o activa cualquier arranque de Usuario, Sistema (HKLM/WOW64), ProgramData, Tareas o Servicios.": "Desative ou ative qualquer item de inicialização de Usuário, Sistema, Tarefas ou Serviços.",
+        "Radar de Ping, Jitter Gaming y Apps Conectadas": "Radar de Ping, Jitter Gaming e Apps Conectados",
+        "Distingue en segundos si un tirón en partida viene de tu PC o de congestión en tu Router / Internet.": "Descubra em segundos se o travamento vem do seu PC ou do Roteador / Internet.",
+        "Limpieza Granular Carpeta por Carpeta + Lista Blanca": "Limpeza Granular Pasta por Pasta + Lista Branca",
+        "Despliega cada caché para abrir, proteger o borrar subcarpetas individuales en paralelo con Rust.": "Expanda cada cache para abrir, proteger ou apagar subpastas em paralelo com Rust.",
+        "Aplicaciones Instaladas y Desinstalador Oficial": "Aplicativos Instalados e Desinstalador Oficial",
+        "Explorador de Discos y Carpetas (Todos los Discos)": "Explorador de Discos e Pastas (Todos os Discos)",
+        "Caja Negra Forense (Últimos 5 Minutos + Visor 24h)": "Caixa Preta Forense (Últimos 5 Minutos + Visor 24h)",
+        "Registra automáticamente picos de CPU, RAM, GPU, calor y lagazos de red junto con errores críticos de Windows.": "Registra automaticamente picos de CPU, RAM, GPU, calor e lag de rede com erros críticos do Windows.",
+        "Chat Directo con JARVIS IA × VALKYRIE": "Chat IA Direto × VALKYRIE",
+        "Dual GPU, Personalización Visual y Perfiles Automáticos": "Dual GPU, Personalização Visual e Perfis Automáticos",
+        "Controla la integrada de tu iGPU, cambia colores en vivo y configura Auto-Game Boost.": "Controle a GPU integrada, mude cores ao vivo e configure o Auto-Game Boost.",
+        "Biblioteca Universal de Juegos y Mover C: ↔ E:": "Biblioteca Universal de Jogos e Mover entre Discos",
+        "Laboratorio Valkyrie-PC: Tweaks Gaming, Benchmark y Seguridad": "Laboratório Valkyrie-PC: Tweaks Gaming, Benchmark e Segurança",
+        "Optimiza Windows 10/11 de forma 100% reversible, mide velocidad real de CPU/Discos/LAN y audita puertos abiertos.": "Otimize o Windows 10/11 de forma 100% reversível, faça benchmark e audite portas abertas.",
+        "Limpieza Profunda, Discos y Reparación de Windows": "Limpeza Profunda, Discos e Reparo do Windows",
+        "Navegadores, bloatware, mapa visual de disco, carpetas vacías, backups universales, Windows Update y registro huérfano — todo con confirmación y respaldo.": "Navegadores, bloatware, treemap visual, pastas vazias, backups universais, Windows Update e registro órfão — tudo com confirmação e backup.",
+        "Red, Privacidad y Seguridad Avanzada": "Rede, Privacidade e Segurança Avançada",
+        "Speedtest integrado, tráfico por app, monitor de cámara/micrófono, escudo de privacidad reversible, SHA-256 + VirusTotal, editor Hosts y auditor USB.": "Speedtest integrado, tráfego por app, monitor de câmera/microfone, escudo de privacidade reversível, SHA-256 + VirusTotal, editor Hosts e auditor USB.",
+        "Productividad, Control Móvil LAN y Diagnóstico BSOD": "Produtividade, Controle Celular LAN e Diagnóstico BSOD",
+        "Controla tu PC desde el teléfono en tu WiFi con PIN, edita las variables PATH visualmente y analiza pantallazos azules (Minidumps).": "Controle seu PC pelo celular no WiFi com PIN, edite o PATH visualmente e analise telas azuis (Minidumps).",
+        "⏸ Pausar Gráficas": "⏸ Pausar Gráficos",
+        "👁 Tarjetas": "👁 Cartões",
+        "⚖️ Equilibrado": "⚖️ Equilibrado",
+        "⚡ Alto Rend.": "⚡ Alto Desemp.",
+        "🔥 Máximo": "🔥 Máximo",
+        "🤫 Silencio": "🤫 Silêncio",
+        "🎬 Creador": "🎬 Criador",
+        "📡 Stream": "📡 Stream",
+        "🔄 Actualizar": "🔄 Atualizar",
+        "🔄 Recargar": "🔄 Recarregar",
+        "🔄 Re-escanear": "🔄 Re-escanear",
+        "🔍 Re-escanear": "🔍 Re-escanear",
+        "🔄 Re-Escanear Apps": "🔄 Re-Escanear Apps",
+        "🔄 Re-Escanear Juegos": "🔄 Re-Escanear Jogos",
+        "🔍 Re-Escanear Hilos Rust": "🔍 Re-Escanear Threads Rust",
+        "🔄 Revisar": "🔄 Verificar",
+        "🔍 Analizar": "🔍 Analisar",
+        "🔍 Detectar": "🔍 Detectar",
+        "🔍 Buscar huérfanos": "🔍 Buscar Órfãos",
+        "🔍 Escanear Puertos Ahora": "🔍 Escanear Portas Agora",
+        "🔄 Escanear Periféricos": "🔄 Escanear Periféricos",
+        "🔄 Recargar PATH": "🔄 Recarregar PATH",
+        "🔄 Buscar Actualización": "🔄 Buscar Atualização",
+        "🔄 Actualizar Caja Negra": "🔄 Atualizar Caixa Preta",
+        "🌐 Reparar Red / Flush DNS": "🌐 Reparar Rede / Flush DNS",
+        "🔥 Limpiar Shaders GPU (AMD/NV/Intel)": "🔥 Limpar Shaders GPU (AMD/NV/Intel)",
+        "🩺 Diagnóstico Salud Windows (DISM)": "🩺 Diagnóstico Saúde Windows (DISM)",
+        "🩺 Auditar ahora": "🩺 Auditar Agora",
+        "🧹 Limpiar seleccionados": "🧹 Limpar Selecionados",
+        "🗑️ Limpiar Marcadas": "🗑️ Limpar Marcadas",
+        "🗑 Limpiar seleccionados": "🗑 Limpar Selecionados",
+        "🗑 Quitar seleccionadas": "🗑 Remover Selecionadas",
+        "🗑 Eliminar seleccionados": "🗑 Excluir Selecionados",
+        "🧱 Visualizar": "🧱 Visualizar",
+        "💾 Ejecutar Backup": "💾 Executar Backup",
+        "💾 Guardar Preferencias": "💾 Salvar Preferências",
+        "💾 Guardar IA & Updater": "💾 Salvar IA & Updater",
+        "🛠️ Reparar Ahora": "🛠️ Reparar Agora",
+        "🚀 Medir Velocidad": "🚀 Medir Velocidade",
+        "🚀 Benchmark Rápido": "🚀 Benchmark Rápido",
+        "📄 Exportar HTML": "📄 Exportar HTML",
+        "♻️ Restaurar Fábrica": "♻️ Restaurar Padrão",
+        "▶ Ejecutar Mantenimiento Ahora": "▶ Executar Manutenção Agora",
+        "🧹 Limpiar Portapapeles": "🧹 Limpar Área de Transf.",
+        "🧬 Calcular": "🧬 Calcular",
+        "➕ Añadir": "➕ Adicionar",
+        "➕ Añadir al PATH": "➕ Adicionar ao PATH",
+        "▶ Activar LAN": "▶ Ativar LAN",
+        "⏹ Detener": "⏹ Parar",
+        "🧭 Asistente Inicial": "🧭 Assistente Inicial",
+        "⬆️ Actualizaciones (winget)": "⬆️ Atualizações (winget)",
+        "⚙️ Desinstalador Windows": "⚙️ Desinstalador Windows",
+        "🔥 Top 30 Gigantes": "🔥 Top 30 Maiores",
+        "🧬 Duplicados": "🧬 Duplicados",
+        "Enviar →": "Enviar →",
+        "Confirmar": "Confirmar",
+        "Cancelar": "Cancelar",
+        "Cerrar": "Fechar",
+        "APLICACIÓN": "APLICATIVO",
+        "APLICACIÓN / JUEGO": "APLICATIVO / JOGO",
+        "PROCESO (PID)": "PROCESSO (PID)",
+        "ACCIÓN": "AÇÃO",
+        "ACCIONES": "AÇÕES",
+        "ESTADO": "STATUS",
+        "DISPOSITIVO": "DISPOSITIVO",
+        "CLASE": "CLASSE",
+        "FABRICANTE": "FABRICANTE",
+        "PUERTO": "PORTA",
+        "DIRECCIÓN": "ENDEREÇO",
+        "CARPETA / ARCHIVO": "PASTA / ARQUIVO",
+        "PESO REAL": "TAMANHO REAL",
+        "PESO / TAMAÑO": "TAMANHO",
+        "PROGRAMA / SERVICIO": "PROGRAMA / SERVIÇO",
+        "ORIGEN": "ORIGEM",
+        "RUTA / COMANDO": "CAMINHO / COMANDO",
+        "JUEGO": "JOGO",
+        "PLATAFORMA": "PLATAFORMA",
+        "UNIDAD": "UNIDADE",
+        "DISCO": "DISCO",
+        "🌐 CACHÉ DE NAVEGADORES": "🌐 CACHE DE NAVEGADORES",
+        "🗑️ BLOATWARE DE WINDOWS": "🗑️ BLOATWARE DO WINDOWS",
+        "🧱 MAPA VISUAL DE DISCO (TREEMAP)": "🧱 MAPA VISUAL DE DISCO (TREEMAP)",
+        "📁 CARPETAS VACÍAS & ACCESOS ROTOS": "📁 PASTAS VAZIAS & ATALHOS QUEBRADOS",
+        "💾 BACKUP UNIVERSAL (LOCAL · USB · RED)": "💾 BACKUP UNIVERSAL (LOCAL · USB · REDE)",
+        "🛠️ REPARAR WINDOWS UPDATE & STORE": "🛠️ REPARAR WINDOWS UPDATE & STORE",
+        "🗝️ REGISTRO: PROGRAMAS FANTASMA": "🗝️ REGISTRO: PROGRAMAS FANTASMA",
+        "🚀 SPEEDTEST INTEGRADO": "🚀 SPEEDTEST INTEGRADO",
+        "📶 TRÁFICO & CONEXIONES POR APP": "📶 TRÁFEGO & CONEXÕES POR APP",
+        "📷 CÁMARA, MICRÓFONO & PORTAPAPELES": "📷 CÂMERA, MICROFONE & TRANSFERÊNCIA",
+        "🛡️ ESCUDO DE PRIVACIDAD WINDOWS": "🛡️ ESCUDO DE PRIVACIDADE WINDOWS",
+        "🧬 VERIFICADOR SHA-256 & VIRUSTOTAL": "🧬 VERIFICADOR SHA-256 & VIRUSTOTAL",
+        "🌐 EDITOR VISUAL ARCHIVO HOSTS": "🌐 EDITOR VISUAL DO ARQUIVO HOSTS",
+        "🔌 AUDITOR DE USB Y PERIFÉRICOS (PNP)": "🔌 AUDITOR DE USB E PERIFÉRICOS (PNP)",
+        "📱 CONTROL MÓVIL LAN WEB (CON PIN)": "📱 CONTROLE CELULAR LAN WEB (COM PIN)",
+        "💥 ANALIZADOR DE PANTALLAZOS AZULES (BSOD)": "💥 ANALISADOR DE TELAS AZUIS (BSOD)",
+        "🛤️ EDITOR VISUAL DE VARIABLES PATH (USUARIO Y SISTEMA)": "🛤️ EDITOR VISUAL DE VARIÁVEIS PATH (USUÁRIO E SISTEMA)",
+        "🤖 ASISTENTE IA UNIVERSAL & AUTO-UPDATER": "🤖 ASSISTENTE IA UNIVERSAL & AUTO-UPDATER"
+      }
+    };
+
+    function applyFullI18n(lang) {
+      const target = lang || "es";
+      document.documentElement.lang = target;
+      const map = I18N_PHRASES[target] || {};
+      const sel = ".nav-label, .section-title, .section-sub, .card-tag > span:first-child, th, button, option";
+      document.querySelectorAll(sel).forEach(el => {
+        if (el.children.length > 0) return;
+        const cur = el.textContent.trim().replace(/\s+/g, " ");
+        if (!cur) return;
+        if (!el.dataset.i18nEs) el.dataset.i18nEs = cur;
+        const orig = el.dataset.i18nEs;
+        el.textContent = target === "es" ? orig : (map[orig] || orig);
+      });
+    }
+
+    let pendingUpdateInfo = null;
+    async function checkAppUpdate(silent = false) {
+      try {
+        const d = await api("/api/app/version");
+        if (!d.ok) return;
+        const btn = document.getElementById("btn-apply-update");
+        if (d.update_available) {
+          pendingUpdateInfo = d;
+          if (btn) {
+            btn.classList.remove("is-hidden");
+            btn.textContent = `🆕 v${d.latest_version}`;
+          }
+          if (!silent) toast(d.status);
+        } else {
+          if (btn) btn.classList.add("is-hidden");
+          if (!silent) toast(d.status || `Valkyrie-PC v${d.current_version}`);
+        }
+      } catch {}
+    }
+
+    const btnApplyUpd = document.getElementById("btn-apply-update");
+    if (btnApplyUpd) {
+      btnApplyUpd.addEventListener("click", async () => {
+        if (!pendingUpdateInfo) return;
+        if (!pendingUpdateInfo.installer_url) {
+          toast("🌐 Abriendo página de descarga en GitHub Releases...");
+          await api("/api/open", "POST", { path: pendingUpdateInfo.download_url });
+          return;
+        }
+        const ok = await vkConfirm({
+          title: `Actualizar a Valkyrie-PC ${pendingUpdateInfo.latest_version}`,
+          body: "Se descargará el instalador oficial desde GitHub Releases, se instalará automáticamente en modo silencioso y Valkyrie-PC se reiniciará actualizada.",
+          confirmText: "Actualizar Ahora"
+        });
+        if (!ok.confirmed) return;
+        btnApplyUpd.disabled = true;
+        btnApplyUpd.textContent = "⏳ Descargando...";
+        const r = await api("/api/app/apply-update", "POST", { installer_url: pendingUpdateInfo.installer_url });
+        toast(r.message || r.error);
+        if (!r.ok) { btnApplyUpd.disabled = false; btnApplyUpd.textContent = `🆕 v${pendingUpdateInfo.latest_version}`; }
+      });
+    }
+    setTimeout(() => checkAppUpdate(true), 3500);
+
     function applyPhaseAVisuals(s) {
       if (!s) return;
       document.documentElement.dataset.surface = s.surface_mode || "obsidian";
       const sc = Number(s.ui_scale || 1);
       document.documentElement.style.fontSize = `${Math.round(sc * 100)}%`;
       document.body.classList.toggle("mini-hud-vertical", s.mini_hud_layout === "vertical");
-      const dict = I18N[s.lang || "es"] || I18N.es;
+      const lang = s.lang || "es";
+      const dict = I18N[lang] || I18N.es;
       document.querySelectorAll(".nav-btn[data-nav]").forEach(btn => {
         const key = btn.dataset.nav;
         const lbl = btn.querySelector("span:not(.nav-num)");
         if (lbl && dict[key]) lbl.textContent = dict[key];
       });
+      applyFullI18n(lang);
     }
 
     ["sel-surface-mode", "sel-ui-scale", "sel-lang", "sel-hud-layout"].forEach(id => {

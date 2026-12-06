@@ -477,6 +477,7 @@ pub struct UpdateCheckResult {
     pub latest_version: String,
     pub update_available: bool,
     pub download_url: String,
+    pub installer_url: String,
     pub notes: String,
     pub status: String,
 }
@@ -499,6 +500,7 @@ pub fn check_for_updates(current_ver: &str, feed_url: &str) -> UpdateCheckResult
             latest_version: current_ver.to_string(),
             update_available: false,
             download_url: String::new(),
+            installer_url: String::new(),
             notes: "Configura una URL de GitHub Releases o latest.json en Personalizar para recibir actualizaciones automáticas.".into(),
             status: format!("Estás ejecutando Valkyrie-PC v{} (actualizado).", current_ver),
         };
@@ -511,8 +513,9 @@ $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
 $r = Invoke-RestMethod -Uri '{}' -Headers @{{ 'User-Agent'='Valkyrie-PC' }} -TimeoutSec 8
 $ver = if ($r.version) {{ [string]$r.version }} elseif ($r.tag_name) {{ [string]$r.tag_name }} else {{ '' }}
 $dl = if ($r.download_url) {{ [string]$r.download_url }} elseif ($r.html_url) {{ [string]$r.html_url }} else {{ '' }}
+$exeAsset = if ($r.assets) {{ ($r.assets | Where-Object {{ $_.name -match '\.exe$' }} | Select-Object -First 1).browser_download_url }} else {{ '' }}
 $notes = if ($r.notes) {{ [string]$r.notes }} elseif ($r.body) {{ ([string]$r.body).Substring(0,[Math]::Min(240,([string]$r.body).Length)) }} else {{ '' }}
-[PSCustomObject]@{{ version=$ver; download_url=$dl; notes=$notes }} | ConvertTo-Json -Compress
+[PSCustomObject]@{{ version=$ver; download_url=$dl; installer_url=[string]$exeAsset; notes=$notes }} | ConvertTo-Json -Compress
 "#,
         url.replace('\'', "")
     );
@@ -527,6 +530,7 @@ $notes = if ($r.notes) {{ [string]$r.notes }} elseif ($r.body) {{ ([string]$r.bo
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.trim()) {
                 let latest = v.get("version").and_then(|x| x.as_str()).unwrap_or(current_ver).to_string();
                 let dl = v.get("download_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let inst = v.get("installer_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let notes = v.get("notes").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let avail = parse_semver(&latest) > parse_semver(current_ver);
                 return UpdateCheckResult {
@@ -534,6 +538,7 @@ $notes = if ($r.notes) {{ [string]$r.notes }} elseif ($r.body) {{ ([string]$r.bo
                     latest_version: latest.clone(),
                     update_available: avail,
                     download_url: dl,
+                    installer_url: inst,
                     notes,
                     status: if avail {
                         format!("🆕 Nueva versión disponible: v{} (actual: v{})", latest, current_ver)
@@ -550,7 +555,38 @@ $notes = if ($r.notes) {{ [string]$r.notes }} elseif ($r.body) {{ ([string]$r.bo
         latest_version: current_ver.to_string(),
         update_available: false,
         download_url: String::new(),
+        installer_url: String::new(),
         notes: String::new(),
         status: "⚠️ No se pudo consultar el servidor de actualizaciones (sin conexión o URL inválida).".into(),
     }
+}
+
+/// Descarga el instalador oficial (.exe) desde GitHub Releases y lo lanza en modo silencioso.
+pub fn download_and_apply_update(installer_url: &str) -> Result<String, String> {
+    let url = installer_url.trim();
+    let allowed = url.starts_with("https://github.com/")
+        || url.starts_with("https://objects.githubusercontent.com/")
+        || url.starts_with("https://release-assets.githubusercontent.com/");
+    if !allowed || !url.to_lowercase().ends_with(".exe") {
+        return Err("URL de instalador no válida o no proviene de GitHub Releases (.exe).".into());
+    }
+    let tmp = std::env::temp_dir().join("Valkyrie-PC-Update.exe");
+    let ps = format!(
+        "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing -TimeoutSec 60",
+        url.replace('\'', ""),
+        tmp.to_string_lossy().replace('\'', "''")
+    );
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Error descargando actualización: {}", e))?;
+    if !out.status.success() || !tmp.exists() {
+        return Err("No se pudo descargar el instalador de actualización.".into());
+    }
+    Command::new(&tmp)
+        .args(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
+        .spawn()
+        .map_err(|e| format!("No se pudo lanzar el instalador: {}", e))?;
+    Ok("🚀 Actualización descargada. Instalando y reiniciando Valkyrie-PC...".into())
 }
