@@ -16,10 +16,18 @@ logs/
 *.log
 *.bak
 
-# Python / entorno local legacy
+# Python / entorno local legacy (no forman parte de Valkyrie-PC Rust v8.4+)
 .venv/
 __pycache__/
 *.pyc
+WebView2Loader.dll
+cli.py
+config.py
+core/
+launch_app.py
+requirements.txt
+tray_sentinel.py
+ui/pc_doctor.ico
 hint-report/
 .DS_Store
 Thumbs.db
