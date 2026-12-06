@@ -1,4 +1,4 @@
-# Empaquetador de distribución para Valkyrie-PC (Portable ZIP + Instalador)
+﻿# Empaquetador de distribución para Valkyrie-PC (Portable ZIP + Instalador)
 $ErrorActionPreference = "Stop"
 $root = "P:\Analizador de pc"
 $dist = Join-Path $root "dist"
@@ -13,6 +13,8 @@ Copy-Item -Force (Join-Path $root "valkyrie_studio.exe") (Join-Path $stage "valk
 Copy-Item -Force (Join-Path $root "ui\index.html") (Join-Path $stage "ui\index.html")
 Copy-Item -Force (Join-Path $root "ui\valkyrie_logo.png") (Join-Path $stage "ui\valkyrie_logo.png")
 Copy-Item -Force (Join-Path $root "ui\valkyrie_pc.ico") (Join-Path $stage "ui\valkyrie_pc.ico")
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "ui\icons") | Out-Null
+Copy-Item -Force (Join-Path $root "ui\icons\*.svg") (Join-Path $stage "ui\icons\")
 Copy-Item -Force (Join-Path $dist "Install-Valkyrie-PC.ps1") (Join-Path $stage "Install-Valkyrie-PC.ps1")
 Copy-Item -Force (Join-Path $dist "Instalar-Valkyrie-PC.bat") (Join-Path $stage "Instalar-Valkyrie-PC.bat")
 

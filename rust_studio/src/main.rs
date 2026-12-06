@@ -844,6 +844,24 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         return;
     }
 
+    if method == "GET" && path.starts_with("/icons/") && path.ends_with(".svg") {
+        let fname = &path["/icons/".len()..];
+        if !fname.is_empty()
+            && !fname.contains('/')
+            && !fname.contains('\\')
+            && !fname.contains("..")
+            && fname.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+        {
+            let svg = StudioSettings::ui_dir().join("icons").join(fname);
+            if let Ok(bytes) = std::fs::read(&svg) {
+                send_http_response(stream, 200, "image/svg+xml; charset=utf-8", &bytes);
+                return;
+            }
+        }
+        send_http_response(stream, 404, "text/plain", b"icon missing");
+        return;
+    }
+
     match (method, path) {
         // =====================================================================
         // CONTROLES DE VENTANA FRAMELESS & MINI-HUD FLOTANTE

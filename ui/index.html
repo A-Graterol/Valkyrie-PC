@@ -473,13 +473,27 @@
     }
 
     .nav-num {
-      font-family: var(--mono);
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 7px;
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      flex-shrink: 0;
+      border-radius: 50%;
+    }
+    .nav-ico {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      display: block;
+      transition: transform 0.16s ease, filter 0.16s ease;
+    }
+    .nav-btn:hover .nav-ico {
+      transform: scale(1.08);
+      filter: drop-shadow(0 0 6px var(--accent-glow));
+    }
+    .nav-btn.active .nav-ico {
+      filter: drop-shadow(0 0 8px var(--accent));
     }
 
     .sidebar-footer {
@@ -1337,7 +1351,7 @@
         <img src="/logo.png" alt="Valkyrie-PC" class="brand-logo-img" />
         <div>
           <div class="brand-title">Valkyrie-PC</div>
-          <div class="brand-sub">ENGINE v7.0 · GAMING TWEAKS · BENCHMARK · SEGURIDAD · × JARVIS</div>
+          <div class="brand-sub">ENGINE v8.4 PRO · TELEMETRÍA · GAMING · PRIVACIDAD · IA UNIVERSAL</div>
         </div>
       </div>
 
@@ -1366,49 +1380,49 @@
       <div>
         <div class="nav-label">MÓDULOS DE INGENIERÍA</div>
         <button type="button" class="nav-btn active" data-nav="telemetry">
-          <span class="nav-num">01</span><span>Telemetría &amp; Térmica</span>
+          <span class="nav-num"><img src="/icons/telemetry.svg" alt="" class="nav-ico" /></span><span>Telemetría &amp; Térmica</span>
         </button>
         <button type="button" class="nav-btn" data-nav="processes">
-          <span class="nav-num">02</span><span>Procesos &amp; Cierre</span>
+          <span class="nav-num"><img src="/icons/processes.svg" alt="" class="nav-ico" /></span><span>Procesos &amp; Cierre</span>
         </button>
         <button type="button" class="nav-btn" data-nav="startups">
-          <span class="nav-num">03</span><span>Arranque Total (Admin)</span>
+          <span class="nav-num"><img src="/icons/startups.svg" alt="" class="nav-ico" /></span><span>Arranque Total (Admin)</span>
         </button>
         <button type="button" class="nav-btn" data-nav="network">
-          <span class="nav-num">04</span><span>Red &amp; Ping Gaming</span>
+          <span class="nav-num"><img src="/icons/network.svg" alt="" class="nav-ico" /></span><span>Red &amp; Ping Gaming</span>
         </button>
         <button type="button" class="nav-btn" data-nav="cleaner">
-          <span class="nav-num">05</span><span>Limpieza por Carpeta</span>
+          <span class="nav-num"><img src="/icons/cleaner.svg" alt="" class="nav-ico" /></span><span>Limpieza por Carpeta</span>
         </button>
         <button type="button" class="nav-btn" data-nav="apps">
-          <span class="nav-num">06</span><span>Programas y Desinstalar</span>
+          <span class="nav-num"><img src="/icons/apps.svg" alt="" class="nav-ico" /></span><span>Programas y Desinstalar</span>
         </button>
         <button type="button" class="nav-btn" data-nav="disks">
-          <span class="nav-num">07</span><span>Discos y Carpetas</span>
+          <span class="nav-num"><img src="/icons/disks.svg" alt="" class="nav-ico" /></span><span>Discos y Carpetas</span>
         </button>
         <button type="button" class="nav-btn" data-nav="blackbox">
-          <span class="nav-num">08</span><span>Caja Negra Forense</span>
+          <span class="nav-num"><img src="/icons/blackbox.svg" alt="" class="nav-ico" /></span><span>Caja Negra Forense</span>
         </button>
         <button type="button" class="nav-btn" data-nav="chat">
-          <span class="nav-num">09</span><span>Chat con JARVIS IA</span>
+          <span class="nav-num"><img src="/icons/chat.svg" alt="" class="nav-ico" /></span><span>Asistente IA Valkyrie</span>
         </button>
         <button type="button" class="nav-btn" data-nav="customize">
-          <span class="nav-num">10</span><span>GPU, Temas &amp; Perfiles</span>
+          <span class="nav-num"><img src="/icons/customize.svg" alt="" class="nav-ico" /></span><span>GPU, Temas &amp; Perfiles</span>
         </button>
         <button type="button" class="nav-btn" data-nav="games">
-          <span class="nav-num">11</span><span>Juegos (Steam/Epic/Riot)</span>
+          <span class="nav-num"><img src="/icons/games.svg" alt="" class="nav-ico" /></span><span>Juegos (Todos los Launchers)</span>
         </button>
         <button type="button" class="nav-btn" data-nav="lab">
-          <span class="nav-num">12</span><span>Tweaks, Bench &amp; Seguridad</span>
+          <span class="nav-num"><img src="/icons/lab.svg" alt="" class="nav-ico" /></span><span>Tweaks, Bench &amp; Seguridad</span>
         </button>
         <button type="button" class="nav-btn" data-nav="deep">
-          <span class="nav-num">13</span><span>Limpieza Profunda &amp; Reparación</span>
+          <span class="nav-num"><img src="/icons/deep.svg" alt="" class="nav-ico" /></span><span>Limpieza Profunda &amp; Reparación</span>
         </button>
         <button type="button" class="nav-btn" data-nav="shield">
-          <span class="nav-num">14</span><span>Red, Privacidad &amp; Seguridad</span>
+          <span class="nav-num"><img src="/icons/shield.svg" alt="" class="nav-ico" /></span><span>Red, Privacidad &amp; Seguridad</span>
         </button>
         <button type="button" class="nav-btn" data-nav="tools">
-          <span class="nav-num">15</span><span>Móvil LAN, PATH &amp; BSOD</span>
+          <span class="nav-num"><img src="/icons/tools.svg" alt="" class="nav-ico" /></span><span>Móvil LAN, PATH &amp; BSOD</span>
         </button>
       </div>
 

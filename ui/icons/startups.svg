@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="bg" cx="38%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#273244"/>
+      <stop offset="65%" stop-color="#141a24"/>
+      <stop offset="100%" stop-color="#090c12"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="35%" stop-color="#cbd5e1"/>
+      <stop offset="70%" stop-color="#64748b"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e2e8f0"/>
+      <stop offset="50%" stop-color="#64748b"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+  </defs>
+  <!-- Valkyrie Obsidian & Brushed Silver Medallion -->
+  <circle cx="32" cy="32" r="30" fill="url(#bg)" stroke="url(#rim)" stroke-width="2.4"/>
+  <circle cx="32" cy="32" r="25.5" fill="none" stroke="url(#rim)" stroke-width="1" stroke-dasharray="6 3" opacity="0.72"/>
+  <!-- Nordic Shield Wing Accents -->
+  <polygon points="32,2 34.4,6.2 29.6,6.2" fill="url(#metal)"/>
+  <polygon points="32,62 34.4,57.8 29.6,57.8" fill="url(#metal)"/>
+  <polygon points="2,32 6.2,29.6 6.2,34.4" fill="url(#metal)"/>
+  <polygon points="62,32 57.8,29.6 57.8,34.4" fill="url(#metal)"/>
+  <g fill="none" stroke="url(#metal)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 16c6 4 9 11 9 18l-9 7-9-7c0-7 3-14 9-18z"/><circle cx="32" cy="28" r="3" fill="url(#metal)"/><path d="M23 34l-5 5 5 1M41 34l5 5-5 1M29 44l3 5 3-5"/>
+  </g>
+</svg>

@@ -38,6 +38,7 @@ Source: "..\valkyrie_studio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\ui\index.html"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\ui\valkyrie_logo.png"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\ui\valkyrie_pc.ico"; DestDir: "{app}\ui"; Flags: ignoreversion
+Source: "..\ui\icons\*.svg"; DestDir: "{app}\ui\icons"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\ui\valkyrie_pc.ico"
