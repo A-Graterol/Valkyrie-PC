@@ -76,7 +76,7 @@
       z-index: 1;
       display: grid;
       grid-template-columns: 248px 1fr;
-      grid-template-rows: 58px 1fr;
+      grid-template-rows: 32px 54px 1fr;
       height: 100vh;
       border: 1px solid var(--border);
     }
@@ -335,18 +335,76 @@
       margin-top: 1px;
     }
 
+    /* NATIVE-STYLE WINDOW TITLEBAR (SEPARATE TOP ROW) */
+    .win-titlebar {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 0 0 14px;
+      background: rgba(6, 9, 16, 0.96);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      cursor: move;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .win-titlebar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      letter-spacing: 0.6px;
+    }
+    .win-titlebar-logo {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      display: block;
+    }
+    .win-titlebar-controls {
+      display: flex;
+      align-items: stretch;
+      height: 100%;
+      cursor: default;
+    }
+    .win-titlebar-controls .win-btn {
+      width: 44px;
+      height: 100%;
+      border-radius: 0;
+      border: none;
+      background: transparent;
+      font-size: 11px;
+    }
+    .win-titlebar-controls .win-btn:hover {
+      background: rgba(255, 255, 255, 0.09);
+    }
+    .win-titlebar-controls .win-btn.win-close:hover {
+      background: #e11d48;
+      color: #ffffff;
+    }
+
     /* CUSTOM FRAMELESS TOPBAR */
     .topbar {
       grid-column: 1 / -1;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 14px 0 20px;
+      gap: 12px;
+      padding: 0 16px;
       background: rgba(10, 14, 24, 0.88);
       border-bottom: 1px solid var(--border);
       -webkit-backdrop-filter: blur(16px);
       backdrop-filter: blur(16px);
-      cursor: move;
+    }
+    .topbar .brand-sub { white-space: nowrap; }
+    .hud-pill { white-space: nowrap; flex-shrink: 0; }
+    .btn-settings-top.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #ffffff;
+      box-shadow: 0 0 12px var(--accent-glow);
     }
 
     .brand {
@@ -1388,14 +1446,28 @@
 
   <!-- FULL STUDIO SHELL -->
   <div class="app-shell">
-    <!-- CUSTOM FRAMELESS GLASS TOPBAR -->
-    <header class="topbar" id="frameless-drag-bar">
+    <!-- NATIVE-STYLE WINDOW TITLEBAR (SEPARATE FROM APP TOOLBAR) -->
+    <div class="win-titlebar" id="frameless-drag-bar">
+      <div class="win-titlebar-left">
+        <img src="/logo.png" alt="" class="win-titlebar-logo" />
+        <span>Valkyrie-PC</span>
+        <span class="badge badge-dim">v8.5 Pro</span>
+      </div>
+      <div class="win-titlebar-controls">
+        <button type="button" class="win-btn" id="btn-win-min" title="Minimizar">─</button>
+        <button type="button" class="win-btn" id="btn-win-max" title="Maximizar">□</button>
+        <button type="button" class="win-btn win-close" id="btn-win-close" title="Cerrar">✕</button>
+      </div>
+    </div>
+
+    <!-- APP ACTION & TELEMETRY TOPBAR -->
+    <header class="topbar">
       <div class="brand">
         <button type="button" class="menu-toggle-btn" id="btn-toggle-sidebar" title="Ocultar / Mostrar menú lateral">☰</button>
         <img src="/logo.png" alt="Valkyrie-PC" class="brand-logo-img" />
         <div>
           <div class="brand-title">Valkyrie-PC</div>
-          <div class="brand-sub">ENGINE v8.5 PRO · TELEMETRÍA · GAMING · PRIVACIDAD · IA UNIVERSAL</div>
+          <div class="brand-sub">TELEMETRÍA · GAMING · PRIVACIDAD · IA</div>
         </div>
       </div>
 
@@ -1413,9 +1485,7 @@
           <button type="button" class="btn btn-emerald btn-sm is-hidden" id="btn-apply-update" title="Descargar e instalar nueva versión">🆕 Actualizar</button>
           <button type="button" class="btn btn-sm" id="btn-open-cmdk" title="Paleta de Comandos (Ctrl+K)">⌘K</button>
           <button type="button" class="btn btn-sm" id="btn-enter-minihud" title="Modo Mini-HUD flotante">◱ Mini-HUD</button>
-          <button type="button" class="win-btn" id="btn-win-min" title="Minimizar">─</button>
-          <button type="button" class="win-btn" id="btn-win-max" title="Maximizar">□</button>
-          <button type="button" class="win-btn win-close" id="btn-win-close" title="Cerrar">✕</button>
+          <button type="button" class="btn btn-sm btn-settings-top" id="btn-open-settings" data-nav="customize" title="Configuración, Temas, Idiomas e IA">⚙️ Configuración</button>
         </div>
       </div>
     </header>
@@ -1450,9 +1520,6 @@
         </button>
         <button type="button" class="nav-btn" data-nav="chat">
           <span class="nav-num"><img src="/icons/chat.svg" alt="" class="nav-ico" /></span><span>Asistente IA Valkyrie</span>
-        </button>
-        <button type="button" class="nav-btn" data-nav="customize">
-          <span class="nav-num"><img src="/icons/customize.svg" alt="" class="nav-ico" /></span><span>GPU, Temas &amp; Perfiles</span>
         </button>
         <button type="button" class="nav-btn" data-nav="games">
           <span class="nav-num"><img src="/icons/games.svg" alt="" class="nav-ico" /></span><span>Juegos (Todos los Launchers)</span>
@@ -2557,7 +2624,7 @@
       document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
       const v = document.getElementById(`view-${name}`);
       if (v) v.classList.add("active");
-      document.querySelectorAll(".nav-btn").forEach(b => {
+      document.querySelectorAll(".nav-btn, #btn-open-settings").forEach(b => {
         b.classList.toggle("active", b.dataset.nav === name);
       });
 
@@ -4122,6 +4189,8 @@
 
     const btnSaveAiUpd = document.getElementById("btn-save-ai-upd");
     if (btnSaveAiUpd) btnSaveAiUpd.addEventListener("click", () => saveAllSettings());
+    const btnOpenSettings = document.getElementById("btn-open-settings");
+    if (btnOpenSettings) btnOpenSettings.addEventListener("click", () => switchView("customize"));
 
     // =========================================================================
     // MOTOR I18N COMPLETO ES / EN / PT (TODAS LAS 15 VISTAS, SUBMENÚS Y BOTONES)
@@ -4254,7 +4323,8 @@
         "📱 CONTROL MÓVIL LAN WEB (CON PIN)": "📱 MOBILE LAN WEB CONTROL (WITH PIN)",
         "💥 ANALIZADOR DE PANTALLAZOS AZULES (BSOD)": "💥 BLUE SCREEN (BSOD) ANALYZER",
         "🛤️ EDITOR VISUAL DE VARIABLES PATH (USUARIO Y SISTEMA)": "🛤️ VISUAL PATH EDITOR (USER & SYSTEM)",
-        "🤖 ASISTENTE IA UNIVERSAL & AUTO-UPDATER": "🤖 UNIVERSAL AI ASSISTANT & AUTO-UPDATER"
+        "🤖 ASISTENTE IA UNIVERSAL & AUTO-UPDATER": "🤖 UNIVERSAL AI ASSISTANT & AUTO-UPDATER",
+        "⚙️ Configuración": "⚙️ Settings"
       },
       pt: {
         "MÓDULOS DE INGENIERÍA": "MÓDULOS DE ENGENHARIA",
@@ -4383,7 +4453,8 @@
         "📱 CONTROL MÓVIL LAN WEB (CON PIN)": "📱 CONTROLE CELULAR LAN WEB (COM PIN)",
         "💥 ANALIZADOR DE PANTALLAZOS AZULES (BSOD)": "💥 ANALISADOR DE TELAS AZUIS (BSOD)",
         "🛤️ EDITOR VISUAL DE VARIABLES PATH (USUARIO Y SISTEMA)": "🛤️ EDITOR VISUAL DE VARIÁVEIS PATH (USUÁRIO E SISTEMA)",
-        "🤖 ASISTENTE IA UNIVERSAL & AUTO-UPDATER": "🤖 ASSISTENTE IA UNIVERSAL & AUTO-UPDATER"
+        "🤖 ASISTENTE IA UNIVERSAL & AUTO-UPDATER": "🤖 ASSISTENTE IA UNIVERSAL & AUTO-UPDATER",
+        "⚙️ Configuración": "⚙️ Configurações"
       }
     };
 
