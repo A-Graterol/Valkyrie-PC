@@ -7,7 +7,7 @@
 
 ---
 
-## ✨ Características Principales (v8.5.0 Pro)
+## ✨ Características Principales (v9.0.0 Pro)
 
 | Icono | Módulo | Capacidades |
 | :---: |---|---|
@@ -33,8 +33,8 @@
 
 Descarga la última versión desde **[Releases](https://github.com/A-Graterol/Valkyrie-PC/releases/latest)**:
 
-- **Instalador Windows x64 (`.exe`):** `Valkyrie-PC-Setup-v8.5.0.exe` (instalación guiada ES/EN/PT con accesos directos, auto-actualizador 1-clic y desinstalador).
-- **Versión Portable (`.zip`):** `Valkyrie-PC-v8.5-Portable.zip` (o ejecuta `valkyrie_studio.exe` solo: toda la interfaz y los 15 iconos están embebidos en un único binario).
+- **Instalador Windows x64 (`.exe`):** `Valkyrie-PC-Setup-v9.0.0.exe` (instalación guiada ES/EN/PT con accesos directos, auto-actualizador 1-clic y desinstalador).
+- **Versión Portable (`.zip`):** `Valkyrie-PC-v9.0-Portable.zip` (o ejecuta `valkyrie_studio.exe` solo: toda la interfaz modular y los 15 iconos están embebidos en un único binario).
 
 ---
 

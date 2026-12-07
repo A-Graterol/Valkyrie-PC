@@ -825,6 +825,26 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         return;
     }
 
+    if method == "GET" && path == "/styles.css" {
+        let f = StudioSettings::ui_dir().join("styles.css");
+        if let Ok(bytes) = std::fs::read(&f) {
+            send_http_response(stream, 200, "text/css; charset=utf-8", &bytes);
+        } else {
+            send_http_response(stream, 200, "text/css; charset=utf-8", embedded_ui::STYLES_CSS);
+        }
+        return;
+    }
+
+    if method == "GET" && path == "/app.js" {
+        let f = StudioSettings::ui_dir().join("app.js");
+        if let Ok(bytes) = std::fs::read(&f) {
+            send_http_response(stream, 200, "application/javascript; charset=utf-8", &bytes);
+        } else {
+            send_http_response(stream, 200, "application/javascript; charset=utf-8", embedded_ui::APP_JS);
+        }
+        return;
+    }
+
     if method == "GET" && path == "/favicon.ico" {
         let ico = StudioSettings::ui_dir().join("valkyrie_pc.ico");
         if let Ok(bytes) = std::fs::read(&ico) {
@@ -1608,7 +1628,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
 
         ("GET", "/api/app/version") => {
             let feed = state.lock().unwrap().settings.update_feed_url.clone();
-            let upd = phase_e::check_for_updates("8.5.0-Pro", &feed);
+            let upd = phase_e::check_for_updates("9.0.0-Pro", &feed);
             send_json(stream, json!({
                 "ok": true,
                 "current_version": upd.current_version,
@@ -1979,6 +1999,19 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
 
         ("GET", "/api/bsod/analyze") => {
             send_json(stream, json!({ "ok": true, "report": phase_e::analyze_bsod_crashes() }));
+        }
+
+        ("GET", "/api/system/drivers") => {
+            let list = phase_e::audit_system_drivers();
+            let outdated = list.iter().filter(|d| d.outdated).count();
+            send_json(stream, json!({ "ok": true, "total": list.len(), "outdated": outdated, "drivers": list }));
+        }
+
+        ("POST", "/api/repair/full-auto") => {
+            match phase_e::run_full_system_repair() {
+                Ok(msg) => send_json(stream, json!({ "ok": true, "message": format!("🛠️ {}", msg) })),
+                Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
+            }
         }
 
         _ => {

@@ -590,3 +590,106 @@ pub fn download_and_apply_update(installer_url: &str) -> Result<String, String> 
         .map_err(|e| format!("No se pudo lanzar el instalador: {}", e))?;
     Ok("🚀 Actualización descargada. Instalando y reiniciando Valkyrie-PC...".into())
 }
+
+// ============================================================================
+// v9.0: AUDITOR DE DRIVERS Y REPARACIÓN COMPLETA 1-CLIC
+// ============================================================================
+#[derive(Debug, Clone, Serialize)]
+pub struct DriverAuditItem {
+    pub device: String,
+    pub class: String,
+    pub provider: String,
+    pub version: String,
+    pub date: String,
+    pub age_days: i64,
+    pub outdated: bool,
+}
+
+pub fn audit_system_drivers() -> Vec<DriverAuditItem> {
+    let ps = r#"
+$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue';
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
+$classes = @('Display','Net','MEDIA','SCSIAdapter','HDC','Bluetooth','USB')
+$now = Get-Date
+$rows = Get-CimInstance Win32_PnPSignedDriver | Where-Object {
+    $_.DeviceName -and ($classes -contains $_.DeviceClass) -and $_.DriverVersion
+} | Sort-Object DeviceClass, DeviceName -Unique | Select-Object -First 35 | ForEach-Object {
+    $dstr = if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') } else { 'N/D' }
+    $age = if ($_.DriverDate) { [int]($now - $_.DriverDate).TotalDays } else { 0 }
+    [PSCustomObject]@{
+        device = [string]$_.DeviceName
+        class = [string]$_.DeviceClass
+        provider = [string]$_.DriverProviderName
+        version = [string]$_.DriverVersion
+        date = $dstr
+        age_days = $age
+        outdated = ($age -gt 540)
+    }
+}
+@($rows | Sort-Object -Property @{Expression='outdated';Descending=$true}, @{Expression='age_days';Descending=$true}) | ConvertTo-Json -Compress
+"#;
+    let mut out = Vec::new();
+    if let Ok(res) = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        let raw = String::from_utf8_lossy(&res.stdout);
+        let val: serde_json::Value = serde_json::from_str(raw.trim()).unwrap_or(serde_json::Value::Null);
+        let arr = if let Some(a) = val.as_array() {
+            a.clone()
+        } else if val.is_object() {
+            vec![val]
+        } else {
+            vec![]
+        };
+        for item in arr {
+            out.push(DriverAuditItem {
+                device: item.get("device").and_then(|x| x.as_str()).unwrap_or("Dispositivo").to_string(),
+                class: item.get("class").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                provider: item.get("provider").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                version: item.get("version").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                date: item.get("date").and_then(|x| x.as_str()).unwrap_or("N/D").to_string(),
+                age_days: item.get("age_days").and_then(|x| x.as_i64()).unwrap_or(0),
+                outdated: item.get("outdated").and_then(|x| x.as_bool()).unwrap_or(false),
+            });
+        }
+    }
+    out
+}
+
+pub fn run_full_system_repair() -> Result<String, String> {
+    let ps = r#"
+$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue';
+$steps = @()
+ipconfig /flushdns | Out-Null
+$steps += 'Caché DNS limpiada'
+$tmpFreed = 0
+Get-ChildItem $env:TEMP -Force -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+        $len = if ($_.PSIsContainer) { 0 } else { $_.Length }
+        Remove-Item $_.FullName -Recurse -Force -ErrorAction Stop
+        $tmpFreed += $len
+    } catch {}
+}
+$steps += ("Temp limpiado ({0:N1} MB)" -f ($tmpFreed / 1MB))
+$dism = (dism /Online /Cleanup-Image /CheckHealth 2>&1 | Out-String)
+if ($dism -match 'No component store corruption|No se detect') {
+    $steps += 'DISM: Imagen Windows íntegra'
+} else {
+    $steps += 'DISM: Revisión ejecutada'
+}
+$steps -join ' · '
+"#;
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Error en reparación automática: {}", e))?;
+    let msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    Ok(if msg.is_empty() {
+        "Reparación 1-Clic completada (DNS + Temp + DISM).".into()
+    } else {
+        msg
+    })
+}

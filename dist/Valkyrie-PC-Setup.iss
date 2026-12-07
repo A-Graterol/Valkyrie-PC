@@ -2,7 +2,7 @@
 ; Compilar con: iscc "Valkyrie-PC-Setup.iss"
 
 #define MyAppName "Valkyrie-PC"
-#define MyAppVersion "8.5.0"
+#define MyAppVersion "9.0.0"
 #define MyAppPublisher "Valkyrie Software"
 #define MyAppExeName "valkyrie_studio.exe"
 
@@ -36,6 +36,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\valkyrie_studio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\ui\index.html"; DestDir: "{app}\ui"; Flags: ignoreversion
+Source: "..\ui\styles.css"; DestDir: "{app}\ui"; Flags: ignoreversion
+Source: "..\ui\app.js"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\ui\valkyrie_logo.png"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\ui\valkyrie_pc.ico"; DestDir: "{app}\ui"; Flags: ignoreversion
 Source: "..\ui\icons\*.svg"; DestDir: "{app}\ui\icons"; Flags: ignoreversion

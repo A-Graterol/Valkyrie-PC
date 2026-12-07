@@ -313,6 +313,10 @@ if ($null -eq $c) {
   $ptz = Get-CimInstance Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction SilentlyContinue | Where-Object { $_.Temperature -gt 273 -and $_.Temperature -lt 390 } | Sort-Object Temperature -Descending | Select-Object -First 1
   if ($ptz) { $c = [math]::Round(($ptz.Temperature - 273.15), 1) }
 }
+if ($null -eq $c) {
+  $tp = Get-CimInstance Win32_TemperatureProbe -ErrorAction SilentlyContinue | Where-Object { $_.CurrentReading -gt 150 -and $_.CurrentReading -lt 1150 } | Select-Object -First 1
+  if ($tp) { $c = [math]::Round(($tp.CurrentReading / 10.0), 1) }
+}
 if ($null -ne $c) { $c } else { "" }
 "#;
 

@@ -3,6 +3,8 @@
 //! sin depender de la carpeta `ui/` externa (si existe en disco, se prefiere la de disco).
 
 pub const INDEX_HTML: &[u8] = include_bytes!("../../ui/index.html");
+pub const STYLES_CSS: &[u8] = include_bytes!("../../ui/styles.css");
+pub const APP_JS: &[u8] = include_bytes!("../../ui/app.js");
 pub const LOGO_PNG: &[u8] = include_bytes!("../../ui/valkyrie_logo.png");
 pub const FAVICON_ICO: &[u8] = include_bytes!("../../ui/valkyrie_pc.ico");
 

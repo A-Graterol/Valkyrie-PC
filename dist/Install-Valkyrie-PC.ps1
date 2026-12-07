@@ -1,4 +1,4 @@
-# Instalador Universal de Valkyrie-PC (para cualquier PC con Windows 10/11 x64)
+﻿# Instalador Universal de Valkyrie-PC (para cualquier PC con Windows 10/11 x64)
 param(
     [string]$InstallDir = "$env:ProgramFiles\Valkyrie-PC",
     [switch]$Uninstall
@@ -45,6 +45,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir "data") | Out-N
 
 Copy-Item -Force (Join-Path $srcRoot "valkyrie_studio.exe") (Join-Path $InstallDir "valkyrie_studio.exe")
 Copy-Item -Force (Join-Path $srcRoot "ui\index.html") (Join-Path $InstallDir "ui\index.html")
+Copy-Item -Force (Join-Path $srcRoot "ui\styles.css") (Join-Path $InstallDir "ui\styles.css")
+Copy-Item -Force (Join-Path $srcRoot "ui\app.js") (Join-Path $InstallDir "ui\app.js")
 Copy-Item -Force (Join-Path $srcRoot "ui\valkyrie_logo.png") (Join-Path $InstallDir "ui\valkyrie_logo.png")
 Copy-Item -Force (Join-Path $srcRoot "ui\valkyrie_pc.ico") (Join-Path $InstallDir "ui\valkyrie_pc.ico")
 if (Test-Path (Join-Path $srcRoot "ui\icons")) {
