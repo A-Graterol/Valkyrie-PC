@@ -1,4 +1,4 @@
-﻿# Empaquetador de distribución para Valkyrie-PC (Portable ZIP + Instalador)
+# Empaquetador de distribución para Valkyrie-PC (Portable ZIP + Instalador)
 $ErrorActionPreference = "Stop"
 $root = "P:\Analizador de pc"
 $dist = Join-Path $root "dist"

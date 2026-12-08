@@ -1,4 +1,4 @@
-﻿# Instalador Universal de Valkyrie-PC (para cualquier PC con Windows 10/11 x64)
+# Instalador Universal de Valkyrie-PC (para cualquier PC con Windows 10/11 x64)
 param(
     [string]$InstallDir = "$env:ProgramFiles\Valkyrie-PC",
     [switch]$Uninstall
