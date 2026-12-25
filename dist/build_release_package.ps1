@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 $root = "P:\Analizador de pc"
 $dist = Join-Path $root "dist"
 $stage = Join-Path $dist "stage_portable"
-$zipOut = Join-Path $dist "Valkyrie-PC-v9.1-Portable.zip"
+$zipOut = Join-Path $dist "Valkyrie-PC-v10.0-Portable.zip"
 
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "ui") | Out-Null

@@ -38,7 +38,7 @@
       <div class="win-titlebar-left">
         <img src="/logo.png" alt="" class="win-titlebar-logo" />
         <span>Valkyrie-PC</span>
-        <span class="badge badge-dim">v9.1 Pro</span>
+        <span class="badge badge-dim">v10.0 Pro</span>
       </div>
       <div class="win-titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" title="Minimizar">─</button>
@@ -143,6 +143,9 @@
             <div class="section-sub">Monitor Universal de Hardware · CPU, GPU (AMD/NVIDIA/Intel), RAM, Discos y Red</div>
           </div>
           <div class="row-actions">
+            <button type="button" class="btn btn-sm" id="btn-telem-win" title="Cambiar ventana temporal de gráficas">📈 Ventana: 2m</button>
+            <button type="button" class="btn btn-sm" id="btn-telem-json" title="Exportar telemetría actual en JSON">⬇ JSON</button>
+            <button type="button" class="btn btn-sm" id="btn-telem-csv" title="Exportar historial de telemetría en CSV">⬇ CSV</button>
             <button type="button" class="btn btn-sm" id="btn-toggle-cards" title="Mostrar u ocultar tarjetas del dashboard">👁 Tarjetas</button>
             <button type="button" class="btn btn-sm" id="btn-pause-graphs">⏸ Pausar Gráficas</button>
             <span class="badge badge-emerald" id="hz-pill">1920x1080 @ 144 Hz</span>
@@ -227,6 +230,7 @@
             <div class="section-sub">Cierra procesos al instante, abre su ubicación o fíjalos en tu GPU dedicada.</div>
           </div>
           <div class="row-actions">
+            <button type="button" class="btn btn-sm" id="btn-proc-csv">⬇ Exportar CSV</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-proc-boost">⚡ Cerrar Vampiros + Liberar RAM</button>
             <button type="button" class="btn btn-sm" id="btn-proc-reload">🔄 Actualizar</button>
           </div>
@@ -245,10 +249,10 @@
           <table class="sleek-table">
             <thead>
               <tr>
-                <th>PID</th>
-                <th>APLICACIÓN</th>
-                <th>CPU %</th>
-                <th>RAM</th>
+                <th class="th-sort" data-psort="pid">PID ↕</th>
+                <th class="th-sort" data-psort="name">APLICACIÓN ↕</th>
+                <th class="th-sort" data-psort="cpu">CPU % ↕</th>
+                <th class="th-sort" data-psort="ram">RAM ↕</th>
                 <th>GPU</th>
                 <th class="th-right">ACCIONES</th>
               </tr>
@@ -266,6 +270,7 @@
             <div class="section-sub">Detén o activa cualquier arranque de Usuario, Sistema (HKLM/WOW64), ProgramData, Tareas o Servicios.</div>
           </div>
           <div class="row-actions">
+            <button type="button" class="btn btn-sm" id="btn-startup-json">⬇ Respaldo JSON</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-startup-deep">🔍 Incluir Tareas y Servicios</button>
             <button type="button" class="btn btn-sm" id="btn-startup-reload">🔄 Recargar</button>
           </div>
@@ -273,6 +278,11 @@
 
         <div class="toolbar">
           <input type="text" id="startup-search" class="search-input" aria-label="Buscar inicio" placeholder="Buscar Steam, Hamachi, Lightshot, servicio..." />
+          <select id="startup-status-filter" class="search-input" aria-label="Filtrar estado de arranque">
+            <option value="all">Estado: Todos</option>
+            <option value="enabled">Solo Activos</option>
+            <option value="disabled">Solo Deshabilitados</option>
+          </select>
           <div class="filter-pills" id="startup-pills">
             <button type="button" class="pill-tab active" data-sfilter="all">Todos</button>
             <button type="button" class="pill-tab" data-sfilter="user">Usuario (Directo)</button>
@@ -311,15 +321,26 @@
 
         <div class="card mt-10">
           <div class="card-tag">
-            <span>⚡ BENCHMARK DNS &amp; CAMBIO RÁPIDO 1-CLIC (v9.1)</span>
+            <span>⚡ BENCHMARK DNS &amp; CAMBIO RÁPIDO 1-CLIC (v10.0)</span>
             <div class="row-actions">
               <button type="button" class="btn btn-primary btn-sm" id="btn-dns-bench">📡 Medir Latencia DNS</button>
               <button type="button" class="btn btn-sm" id="btn-dns-auto">♻️ Restaurar Auto (DHCP)</button>
             </div>
           </div>
+          <div id="dns-active-banner" class="sub-capsule mt-10">
+            <span class="text-muted">DNS activo: ejecuta el benchmark para detectar adaptador y servidores actuales.</span>
+          </div>
+          <div class="row-actions mt-10">
+            <input type="text" id="dns-custom-ip" class="search-input" aria-label="DNS IPv4 personalizado" placeholder="DNS Custom IPv4 (ej: 1.1.1.1 o 192.168.1.1)" maxlength="45" />
+            <button type="button" class="btn btn-emerald btn-sm" id="btn-dns-custom">⚡ Aplicar DNS Custom</button>
+          </div>
           <div id="dns-bench-grid" class="dns-grid mt-10">
             <div class="sub-capsule"><span class="text-muted">Mide el ping real a Cloudflare, Google, Quad9, AdGuard y OpenDNS y aplica el más rápido en 1 clic.</span></div>
           </div>
+        </div>
+
+        <div class="toolbar mt-10">
+          <input type="text" id="net-apps-search" class="search-input" aria-label="Buscar aplicación conectada" placeholder="Filtrar aplicación conectada o servidor remoto..." />
         </div>
 
         <div class="table-card mt-10">
@@ -346,6 +367,8 @@
             <div class="section-sub">Despliega cada caché para abrir, proteger o borrar subcarpetas individuales en paralelo con Rust.</div>
           </div>
           <div class="row-actions">
+            <span class="badge badge-accent" id="clean-selected-badge">0.0 MB seleccionados</span>
+            <button type="button" class="btn btn-sm" id="btn-clean-select-safe">☑ Seleccionar todo seguro</button>
             <button type="button" class="btn btn-amber btn-sm" id="btn-clean-shaders-c">🔥 Limpiar Shaders GPU (AMD/NV/Intel)</button>
             <button type="button" class="btn btn-sm" id="btn-scan-tree">🔍 Re-Escanear Hilos Rust</button>
             <button type="button" class="btn btn-emerald btn-sm" id="btn-clean-checked">🗑️ Limpiar Marcadas</button>
@@ -362,6 +385,7 @@
             <div class="section-sub" id="apps-summary-sub">Ordena por tamaño/peso o por nombre, filtra lo pesado en C: y desinstala con 1 clic.</div>
           </div>
           <div class="row-actions">
+            <button type="button" class="btn btn-sm" id="btn-apps-csv">⬇ Exportar CSV</button>
             <button type="button" class="btn btn-emerald btn-sm" id="btn-apps-updates">⬆️ Actualizaciones (winget)</button>
             <button type="button" class="btn btn-sm" id="btn-apps-reload">🔄 Re-Escanear Apps</button>
             <button type="button" class="btn btn-sm" id="btn-apps-winpanel">⚙️ Panel Windows</button>
@@ -418,6 +442,7 @@
           </div>
           <div class="row-actions">
             <button type="button" class="btn btn-amber btn-sm" id="btn-disk-giants">🔥 Top 30 Gigantes</button>
+            <button type="button" class="btn btn-sm" id="btn-disk-giants-csv">⬇ Exportar CSV</button>
             <button type="button" class="btn btn-sm" id="btn-disk-dups">🧬 Duplicados</button>
             <button type="button" class="btn btn-sm" id="btn-disk-up">⬆ Subir</button>
             <button type="button" class="btn btn-sm" id="btn-disk-open-curr">📂 Explorer</button>
@@ -450,6 +475,14 @@
         <div class="toolbar">
           <input type="text" id="disk-search" class="search-input" aria-label="Filtrar carpeta o archivo" placeholder="Filtrar carpeta o archivo en esta ruta..." />
           <div class="row-actions">
+            <select id="disk-ext-filter" class="search-input" aria-label="Filtrar por extensión">
+              <option value="all">Extensión: Todas</option>
+              <option value=".iso">.iso</option>
+              <option value=".mp4">.mp4</option>
+              <option value=".zip">.zip / .rar / .7z</option>
+              <option value=".log">.log / .tmp</option>
+              <option value=".exe">.exe / .msi</option>
+            </select>
             <select id="disk-sort" class="search-input" aria-label="Ordenar carpetas">
               <option value="size_desc">⬇ Ordenar: Mayor Peso</option>
               <option value="size_asc">⬆ Ordenar: Menor Peso</option>
@@ -484,6 +517,7 @@
             <div class="section-sub">Registra automáticamente picos de CPU, RAM, GPU, calor y lagazos de red junto con errores críticos de Windows.</div>
           </div>
           <div class="row-actions">
+            <button type="button" class="btn btn-sm" id="btn-bb-json">⬇ Reporte Forense JSON</button>
             <button type="button" class="btn btn-emerald btn-sm" id="btn-win-health">🩺 Diagnóstico Salud Windows (DISM)</button>
             <button type="button" class="btn btn-sm" id="btn-bb-reload">🔄 Actualizar Caja Negra</button>
           </div>
@@ -517,6 +551,14 @@
           </div>
           <div class="card">
             <div class="card-tag"><span>⚠️ EVENTOS CRÍTICOS DE WINDOWS (24H)</span><span>DRIVER / CRASH / OOM</span></div>
+            <div class="row-actions mb-8">
+              <input type="text" id="bb-search" class="search-input" aria-label="Buscar eventos de Windows" placeholder="Filtrar evento, proveedor o código..." />
+              <select id="bb-sev-filter" class="search-input" aria-label="Filtrar severidad de eventos">
+                <option value="all">Severidad: Todas</option>
+                <option value="error">Crítico / Error</option>
+                <option value="warning">Advertencia</option>
+              </select>
+            </div>
             <div id="bb-win-list" class="stack-md"></div>
           </div>
         </div>
@@ -532,6 +574,8 @@
           <div class="row-actions">
             <button type="button" class="btn btn-sm" data-quick-ask="¿Por qué podría dar tirones un juego ahora mismo?">🎮 ¿Por qué hay lag?</button>
             <button type="button" class="btn btn-sm" data-quick-ask="Revisa mis temperaturas, RAM y procesos activos y dime qué optimizar">🩺 Auditar ahora</button>
+            <button type="button" class="btn btn-sm" data-quick-ask="¿Qué procesos puedo cerrar ahora para liberar RAM sin afectar Windows?">🧹 Liberar RAM</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-chat-clear">🗑 Limpiar historial</button>
           </div>
         </div>
 
@@ -557,6 +601,9 @@
             <div class="section-sub">Controla la integrada de tu iGPU, cambia colores en vivo y configura Auto-Game Boost.</div>
           </div>
           <div class="row-actions">
+            <button type="button" class="btn btn-sm" id="btn-cfg-export">⬇ Exportar Config JSON</button>
+            <button type="button" class="btn btn-sm" id="btn-cfg-import">⬆ Importar Config JSON</button>
+            <input type="file" id="inp-cfg-import" class="is-hidden" accept=".json,application/json" aria-label="Importar archivo de configuración JSON" />
             <button type="button" class="btn btn-sm" id="btn-open-onboard">🧭 Asistente Inicial</button>
             <button type="button" class="btn btn-sm" id="btn-check-update">🔄 Buscar Actualización</button>
             <button type="button" class="btn btn-amber btn-sm" id="btn-clean-shaders-g">🔥 Shaders GPU (All)</button>
@@ -688,6 +735,7 @@
           </div>
           <div class="row-actions mt-10">
             <input type="text" id="inp-update-url" class="search-input" aria-label="URL de actualizaciones" placeholder="URL GitHub Releases o latest.json (opcional)" />
+            <button type="button" class="btn btn-emerald btn-sm" id="btn-test-ai">🧪 Probar conexión IA</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-save-ai-upd">💾 Guardar IA &amp; Updater</button>
           </div>
         </div>
@@ -727,6 +775,19 @@
           <div id="game-sessions-box" class="stack-md">
             <div class="sub-capsule"><span class="text-muted">Las sesiones de tus juegos vigilados aparecerán aquí con duración, temperatura máx y ping.</span></div>
           </div>
+        </div>
+
+        <div class="toolbar">
+          <input type="text" id="games-search" class="search-input" aria-label="Buscar juego" placeholder="Buscar juego por nombre o ruta..." />
+          <select id="games-platform-filter" class="search-input" aria-label="Filtrar plataforma de juegos">
+            <option value="all">Plataforma: Todas</option>
+            <option value="steam">Steam</option>
+            <option value="epic">Epic Games</option>
+            <option value="riot">Riot Games</option>
+            <option value="xbox">Xbox / Store</option>
+            <option value="gog">GOG</option>
+            <option value="other">Otros</option>
+          </select>
         </div>
 
         <div class="table-card">
@@ -785,7 +846,14 @@
         <div class="card mt-10">
           <div class="card-tag">
             <span>🛡️ MONITOR DE SEGURIDAD &amp; PUERTOS ABIERTOS (TCP LISTEN)</span>
-            <button type="button" class="btn btn-sm" id="btn-sec-scan">🔍 Escanear Puertos Ahora</button>
+            <div class="row-actions">
+              <button type="button" class="btn btn-sm" id="btn-sec-ports-csv">⬇ Exportar CSV</button>
+              <button type="button" class="btn btn-sm" id="btn-sec-scan">🔍 Escanear Puertos Ahora</button>
+            </div>
+          </div>
+          <div class="row-actions mb-8">
+            <input type="text" id="sec-ports-search" class="search-input" aria-label="Buscar puerto o proceso" placeholder="Filtrar puerto, proceso o dirección..." />
+            <label class="sub-capsule"><input type="checkbox" id="chk-sec-only-flagged" /> <span>Solo externos / marcados</span></label>
           </div>
           <div class="table-card">
             <table class="sleek-table">
@@ -883,7 +951,7 @@
           </div>
 
           <div class="card">
-            <div class="card-tag"><span>🗝️ REGISTRO: PROGRAMAS FANTASMA</span><span class="badge badge-emerald">BACKUP .REG</span></div>
+            <div class="card-tag"><span>🗝️ REGISTRO: PROGRAMAS FANTASMA</span><span id="reg-selected-badge" class="badge badge-emerald">BACKUP .REG</span></div>
             <div id="reg-box" class="stack-md list-scroll"><div class="sub-capsule"><span class="text-muted">Busca entradas de desinstalación que apuntan a carpetas que ya no existen.</span></div></div>
             <div class="row-actions mt-10">
               <button type="button" class="btn btn-sm" id="btn-reg-scan">🔍 Buscar huérfanos</button>
@@ -894,8 +962,10 @@
 
         <div class="card mt-10">
           <div class="card-tag">
-            <span>🧩 AUDITOR DE DRIVERS &amp; REPARACIÓN 1-CLIC (v9.0)</span>
+            <span>🧩 AUDITOR DE DRIVERS &amp; REPARACIÓN 1-CLIC (v10.0)</span>
             <span class="row-actions">
+              <label class="sub-capsule"><input type="checkbox" id="chk-drivers-outdated" /> <span>Solo antiguos (&gt;18m)</span></label>
+              <label class="sub-capsule"><input type="checkbox" id="chk-repair-sfc" /> <span>Incluir sfc /scannow</span></label>
               <button type="button" class="btn btn-sm" id="btn-drivers-scan">🔍 Auditar Drivers</button>
               <button type="button" class="btn btn-emerald btn-sm" id="btn-full-repair">🛠️ Reparación Completa 1-Clic</button>
             </span>
@@ -913,6 +983,7 @@
             <div class="section-title">Red, Privacidad y Seguridad Avanzada</div>
             <div class="section-sub">Speedtest integrado, tráfico por app, monitor de cámara/micrófono, escudo de privacidad reversible, SHA-256 + VirusTotal, editor Hosts y auditor USB.</div>
           </div>
+          <button type="button" class="btn btn-sm" id="btn-shield-json">⬇ Exportar Auditoría JSON</button>
         </div>
 
         <div class="grid-2">
@@ -972,6 +1043,9 @@
               <input type="text" id="hosts-domain" class="search-input" aria-label="Dominio" placeholder="dominio.com" />
               <button type="button" class="btn btn-emerald btn-sm" id="btn-hosts-add">➕ Añadir</button>
             </div>
+            <div class="row-actions mt-10">
+              <input type="text" id="hosts-search" class="search-input" aria-label="Filtrar archivo hosts" placeholder="Filtrar entradas de hosts por dominio o IP..." />
+            </div>
             <div id="hosts-box" class="stack-md list-scroll mt-10">
               <div class="sub-capsule"><span class="text-muted">Cargando entradas de hosts…</span></div>
             </div>
@@ -981,7 +1055,13 @@
         <div class="card mt-10">
           <div class="card-tag">
             <span>🔌 AUDITOR DE USB Y PERIFÉRICOS (PNP)</span>
-            <button type="button" class="btn btn-sm" id="btn-usb-scan">🔄 Escanear Periféricos</button>
+            <div class="row-actions">
+              <label class="sub-capsule"><input type="checkbox" id="chk-usb-errors" /> <span>Solo con error</span></label>
+              <button type="button" class="btn btn-sm" id="btn-usb-scan">🔄 Escanear Periféricos</button>
+            </div>
+          </div>
+          <div class="row-actions mb-8">
+            <input type="text" id="usb-search" class="search-input" aria-label="Buscar periférico USB" placeholder="Filtrar dispositivo, clase o fabricante..." />
           </div>
           <div class="table-card list-scroll">
             <table class="sleek-table">
@@ -1016,7 +1096,7 @@
               <div class="sub-capsule"><span class="text-muted">Activa el servidor LAN para ver CPU/RAM/GPU y ejecutar Boost o Bloqueo desde el navegador de tu teléfono en la misma red WiFi.</span></div>
             </div>
             <div class="row-actions mt-10">
-              <input type="text" id="mobile-pin-input" class="search-input" aria-label="PIN de acceso móvil" placeholder="PIN (4-8 dígitos)" maxlength="12" />
+              <input type="text" id="mobile-pin-input" class="search-input" aria-label="PIN de acceso móvil" placeholder="PIN (6 dígitos)" maxlength="12" />
               <button type="button" class="btn btn-emerald btn-sm" id="btn-mobile-start">▶ Activar LAN</button>
               <button type="button" class="btn btn-danger btn-sm" id="btn-mobile-stop">⏹ Detener</button>
             </div>
@@ -1033,7 +1113,10 @@
         <div class="card mt-10">
           <div class="card-tag">
             <span>🛤️ EDITOR VISUAL DE VARIABLES PATH (USUARIO Y SISTEMA)</span>
-            <button type="button" class="btn btn-sm" id="btn-path-scan">🔄 Recargar PATH</button>
+            <div class="row-actions">
+              <label class="sub-capsule"><input type="checkbox" id="chk-path-issues" /> <span>Solo rotas / duplicadas</span></label>
+              <button type="button" class="btn btn-sm" id="btn-path-scan">🔄 Recargar PATH</button>
+            </div>
           </div>
           <div class="row-actions">
             <select id="path-scope" class="search-input" aria-label="Ámbito PATH">
@@ -1094,7 +1177,7 @@
   <div id="toast-container"></div>
 
   <div class="vk-modal-backdrop" id="vk-modal-backdrop">
-    <div class="vk-modal">
+    <div class="vk-modal" role="dialog" aria-modal="true" aria-labelledby="vk-modal-title">
       <div class="vk-modal-title" id="vk-modal-title">Confirmación Valkyrie-PC</div>
       <div class="vk-modal-body" id="vk-modal-body"></div>
       <div class="vk-modal-list" id="vk-modal-list"></div>
@@ -1107,7 +1190,7 @@
 
   <!-- COMMAND PALETTE (CTRL+K) -->
   <div class="cmdk-backdrop" id="cmdk-backdrop">
-    <div class="cmdk-box">
+    <div class="cmdk-box" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
       <input type="text" id="cmdk-input" class="cmdk-input" aria-label="Paleta de comandos" placeholder="Escribe un comando, pestaña o acción (ej: gaming, juegos, discos, amoled, english)..." />
       <div class="cmdk-list" id="cmdk-list"></div>
     </div>
@@ -1115,8 +1198,8 @@
 
   <!-- UNIVERSAL ONBOARDING WIZARD -->
   <div class="vk-modal-backdrop" id="onboard-backdrop">
-    <div class="vk-modal">
-      <div class="vk-modal-title">🧭 Asistente Inicial — Valkyrie-PC Universal</div>
+    <div class="vk-modal" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
+      <div class="vk-modal-title" id="onboard-title">🧭 Asistente Inicial — Valkyrie-PC Universal</div>
       <div class="vk-modal-body" id="onboard-hw-text">Detectando tu procesador, tarjeta gráfica, memoria RAM y tipo de equipo...</div>
       <div class="row-actions mt-10">
         <button type="button" class="btn btn-primary btn-sm" data-onboard-preset="gaming">🎮 Perfil Gaming</button>

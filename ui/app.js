@@ -9,6 +9,18 @@ const THEMES = {
     const histCpu  = Array(120).fill(0);
     const histRam  = Array(120).fill(0);
     const histPing = Array(120).fill(0);
+    let telemWindowSamples = 120;
+    let lastTelemetry = null;
+    let lastNetData = null;
+    let lastBlackbox = null;
+    let lastGiantsFiles = [];
+    let procSortKey = "ram";
+    let procSortDir = -1;
+    let allSecurityPorts = [];
+    let allDriversList = [];
+    let allHostsEntries = [];
+    let allUsbDevices = [];
+    let allPathEntries = [];
 
     let currentSettings = null;
     let pollTimer = null;
@@ -37,9 +49,9 @@ const THEMES = {
         const okBtn = document.getElementById("vk-modal-confirm");
         const caBtn = document.getElementById("vk-modal-cancel");
 
-        tEl.textContent = title || "Confirmación VALKYRIE";
-        bEl.textContent = body || "";
-        okBtn.textContent = confirmText;
+        tEl.textContent = t(title || "Confirmación VALKYRIE");
+        bEl.textContent = t(body || "");
+        okBtn.textContent = t(confirmText);
 
         if (Array.isArray(items) && items.length > 0) {
           lEl.innerHTML = items.map((it, idx) => `
@@ -53,12 +65,17 @@ const THEMES = {
           lEl.innerHTML = "";
         }
 
+        const onKey = ev => {
+          if (ev.key === "Escape") cleanup({ confirmed: false, selected: [] });
+        };
         const cleanup = result => {
           bd.classList.remove("open");
           okBtn.onclick = null;
           caBtn.onclick = null;
+          document.removeEventListener("keydown", onKey);
           resolve(result);
         };
+        document.addEventListener("keydown", onKey);
 
         okBtn.onclick = () => {
           if (Array.isArray(items) && items.length > 0) {
@@ -84,17 +101,81 @@ const THEMES = {
         .replace(/'/g, "&#39;");
     }
 
+    function currentLang() {
+      return (currentSettings && currentSettings.lang) || document.documentElement.lang || "es";
+    }
+
+    function t(str) {
+      const s = String(str ?? "");
+      const lang = currentLang();
+      if (lang === "es" || typeof I18N_PHRASES === "undefined") return s;
+      const map = I18N_PHRASES[lang] || {};
+      return map[s] || s;
+    }
+
+    function csvCellSafe(val) {
+      let s = String(val ?? "").replace(/\r?\n/g, " ");
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      if (/[",]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
+      return s;
+    }
+
+    function exportSafeCsv(filename, headers, rows) {
+      const lines = [headers.map(csvCellSafe).join(",")];
+      (rows || []).forEach(r => lines.push(r.map(csvCellSafe).join(",")));
+      const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast(`⬇ Exportado: ${filename}`);
+    }
+
+    function exportSafeJson(filename, obj) {
+      const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast(`⬇ Exportado: ${filename}`);
+    }
+
+    function renderSafeMarkdown(raw) {
+      return esc(raw)
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/`([^`]+)`/g, '<code class="chat-code">$1</code>')
+        .replace(/\n/g, "<br>");
+    }
+
     function toast(msg) {
       const box = document.getElementById("toast-container");
       const el = document.createElement("div");
       el.className = "toast";
-      el.textContent = msg;
+      el.textContent = t(msg);
       box.appendChild(el);
       setTimeout(() => el.remove(), 4000);
     }
 
+    function getValkyrieToken() {
+      const meta = document.querySelector('meta[name="vk-token"]');
+      return meta ? (meta.getAttribute("content") || "") : "";
+    }
+
     async function api(path, method = "GET", body = null) {
-      const opts = { method, headers: { "Content-Type": "application/json" } };
+      const headers = { "Content-Type": "application/json" };
+      if (method && method.toUpperCase() !== "GET") {
+        const tok = getValkyrieToken();
+        if (tok) headers["X-Valkyrie-Token"] = tok;
+      }
+      const opts = { method, headers };
       if (body !== null) opts.body = JSON.stringify(body);
       const r = await fetch(path, opts);
       return await r.json();
@@ -193,6 +274,7 @@ const THEMES = {
       try {
         const d = await api("/api/telemetry");
         if (!d.ok) return;
+        lastTelemetry = d;
 
         if (!currentSettings && d.settings) {
           currentSettings = d.settings;
@@ -259,7 +341,7 @@ const THEMES = {
         const coresArr = (d.cpu && d.cpu.per_core_pct) || [];
         if (coreBox && coresArr.length > 0 && !graphsPaused) {
           if (coreBox.children.length !== coresArr.length) {
-            coreBox.innerHTML = coresArr.map((_, i) => `<div class="core-col" title="Hilo ${i}"><div class="core-fill"></div></div>`).join("");
+            coreBox.innerHTML = coresArr.map((_, i) => `<div class="core-col" title="Hilo ${esc(i)}"><div class="core-fill"></div></div>`).join("");
           }
           coresArr.forEach((pct, i) => {
             const fill = coreBox.children[i] && coreBox.children[i].firstElementChild;
@@ -404,6 +486,7 @@ const THEMES = {
 
     function renderNetworkView(net) {
       if (!net) return;
+      lastNetData = net;
       const pgrid = document.getElementById("ping-targets-grid");
       if (pgrid) {
         pgrid.innerHTML = (net.targets || []).map(t => {
@@ -420,20 +503,23 @@ const THEMES = {
 
       const tbody = document.getElementById("net-apps-tbody");
       if (tbody) {
-        const apps = net.active_apps || [];
+        const nq = ((document.getElementById("net-apps-search") || {}).value || "").toLowerCase();
+        const apps = (net.active_apps || []).filter(a =>
+          !nq || (a.name || "").toLowerCase().includes(nq) || (a.sample_remote || "").toLowerCase().includes(nq)
+        );
         tbody.innerHTML = apps.length === 0
-          ? `<tr><td colspan="5" class="text-muted">Escaneando conexiones TCP establecidas...</td></tr>`
+          ? `<tr><td colspan="5" class="text-muted">${nq ? "Sin aplicaciones que coincidan con el filtro." : "Escaneando conexiones TCP establecidas..."}</td></tr>`
           : apps.map(a => `
             <tr>
-              <td class="mono text-muted">${a.pid}</td>
+              <td class="mono text-muted">${esc(a.pid)}</td>
               <td><strong>${esc(a.name)}</strong></td>
-              <td><span class="badge badge-accent">${a.connections} sockets</span></td>
+              <td><span class="badge badge-accent">${esc(a.connections)} sockets</span></td>
               <td class="mono text-muted">${esc(a.sample_remote)}</td>
               <td class="td-right">
                 <div class="row-actions-end">
-                  <button type="button" class="btn btn-amber btn-sm" data-action="fw-block" data-pid="${a.pid}" data-name="${esc(a.name)}" title="Bloquear salida de internet por Firewall">🚫 Bloquear</button>
-                  <button type="button" class="btn btn-sm" data-action="fw-unblock" data-pid="${a.pid}" data-name="${esc(a.name)}" title="Quitar bloqueo de Firewall">🔓</button>
-                  <button type="button" class="btn btn-danger btn-sm" data-action="kill-proc" data-pid="${a.pid}" data-name="${esc(a.name)}">✕ Cerrar</button>
+                  <button type="button" class="btn btn-amber btn-sm" data-action="fw-block" data-pid="${esc(a.pid)}" data-name="${esc(a.name)}" title="Bloquear salida de internet por Firewall">🚫 Bloquear</button>
+                  <button type="button" class="btn btn-sm" data-action="fw-unblock" data-pid="${esc(a.pid)}" data-name="${esc(a.name)}" title="Quitar bloqueo de Firewall">🔓</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-action="kill-proc" data-pid="${esc(a.pid)}" data-name="${esc(a.name)}">✕ Cerrar</button>
                 </div>
               </td>
             </tr>
@@ -441,10 +527,35 @@ const THEMES = {
       }
     }
 
+    function renderBlackboxEvents() {
+      const wlist = document.getElementById("bb-win-list");
+      if (!wlist || !lastBlackbox) return;
+      const q = ((document.getElementById("bb-search") || {}).value || "").toLowerCase();
+      const sev = (document.getElementById("bb-sev-filter") || {}).value || "all";
+      const evs = (lastBlackbox.windows_events_24h || []).filter(e => {
+        const hay = `${e.source || ""} ${e.message || ""} ${e.id || ""}`.toLowerCase();
+        if (q && !hay.includes(q)) return false;
+        if (sev === "error" && /warn|advert/i.test(String(e.level || ""))) return false;
+        if (sev === "warning" && !/warn|advert/i.test(String(e.level || e.message || ""))) return false;
+        return true;
+      });
+      wlist.innerHTML = evs.length === 0
+        ? `<div class="text-emerald">${q || sev !== "all" ? "Sin eventos para este filtro." : "✓ Sin reinicios de driver AMD ni cierres críticos en las últimas 24 horas."}</div>`
+        : evs.map(e => `
+          <div class="sub-capsule">
+            <div>
+              <div class="mono text-amber">${esc(e.time)} · Event ID ${esc(e.id)} (${esc(e.source)})</div>
+              <div class="text-muted">${esc(e.message)}</div>
+            </div>
+          </div>
+        `).join("");
+    }
+
     async function loadBlackbox() {
       const d = await api("/api/blackbox");
       if (!d.ok || !d.blackbox) return;
       const bb = d.blackbox;
+      lastBlackbox = bb;
       document.getElementById("bb-verdict").textContent = bb.forensic_verdict;
       document.getElementById("bb-cpu").textContent = `${Number(bb.max_cpu_5m).toFixed(1)}%`;
       document.getElementById("bb-ram").textContent = `${Number(bb.max_ram_5m).toFixed(1)}%`;
@@ -464,17 +575,7 @@ const THEMES = {
           </div>
         `).join("");
 
-      const wlist = document.getElementById("bb-win-list");
-      wlist.innerHTML = (bb.windows_events_24h || []).length === 0
-        ? `<div class="text-emerald">✓ Sin reinicios de driver AMD ni cierres críticos en las últimas 24 horas.</div>`
-        : bb.windows_events_24h.map(e => `
-          <div class="sub-capsule">
-            <div>
-              <div class="mono text-amber">${esc(e.time)} · Event ID ${e.id} (${esc(e.source)})</div>
-              <div class="text-muted">${esc(e.message)}</div>
-            </div>
-          </div>
-        `).join("");
+      renderBlackboxEvents();
     }
 
     async function sendChatMessage(customText = null) {
@@ -497,7 +598,7 @@ const THEMES = {
 
       try {
         const d = await api("/api/chat", "POST", { message: msg });
-        loadEl.innerHTML = `<div class="chat-meta">${esc(d.source || "JARVIS")}</div>${esc(d.reply || d.error || "Sin respuesta.")}`;
+        loadEl.innerHTML = `<div class="chat-meta">${esc(d.source || "JARVIS")}</div>${renderSafeMarkdown(d.reply || d.error || "Sin respuesta.")}`;
       } catch (err) {
         loadEl.innerHTML = `<div class="chat-meta">ERROR DE CONEXIÓN</div>No se pudo conectar con JARVIS (${esc(err.message || err)}).`;
       }
@@ -522,6 +623,11 @@ const THEMES = {
         if (procFilter === "heavy" && p.ram_mb < 150) return false;
         if (q && !p.name.toLowerCase().includes(q) && !(p.exe_path || "").toLowerCase().includes(q)) return false;
         return true;
+      }).sort((a, b) => {
+        if (procSortKey === "name") return procSortDir * (a.name || "").localeCompare(b.name || "", "es", { sensitivity: "base" });
+        if (procSortKey === "pid") return procSortDir * ((a.pid || 0) - (b.pid || 0));
+        if (procSortKey === "cpu") return procSortDir * ((a.cpu_pct || 0) - (b.cpu_pct || 0));
+        return procSortDir * ((a.ram_mb || 0) - (b.ram_mb || 0));
       });
       document.getElementById("proc-tbody").innerHTML = rows.map(p => `
         <tr>
@@ -549,10 +655,13 @@ const THEMES = {
 
     function renderStartups() {
       const q = (document.getElementById("startup-search").value || "").toLowerCase();
+      const stFilter = (document.getElementById("startup-status-filter") || {}).value || "all";
       const rows = allStartups.filter(it => {
         if (startupFilter === "user" && it.requires_admin) return false;
         if (startupFilter === "machine" && (!it.requires_admin || it.layer === "ScheduledTask" || it.layer === "ThirdPartyService")) return false;
         if (startupFilter === "tasks" && it.layer !== "ScheduledTask" && it.layer !== "ThirdPartyService") return false;
+        if (stFilter === "enabled" && !it.enabled) return false;
+        if (stFilter === "disabled" && it.enabled) return false;
         if (q && !it.name.toLowerCase().includes(q) && !it.command_or_path.toLowerCase().includes(q)) return false;
         return true;
       });
@@ -633,7 +742,7 @@ const THEMES = {
             : (a.drive === "C:" && a.size_mb >= 2048 ? `<span class="badge badge-amber">Pesada en C:</span>` : `<span class="badge badge-dim">Aplicación</span>`));
         return `
           <tr>
-            <td><strong>${esc(a.name)}</strong> <span class="mono text-muted">${esc(a.version || "")}</span></td>
+            <td><strong>${esc(a.name)}</strong> ${a.version ? `<span class="badge badge-dim">${esc(a.version)}</span>` : ""} ${a.install_date ? `<span class="mono text-muted">${esc(a.install_date)}</span>` : ""}</td>
             <td class="text-muted">${esc(a.publisher || "—")}</td>
             <td><span class="badge ${drvCls}">${esc(a.drive)}</span></td>
             <td class="mono text-accent">${sizeStr}</td>
@@ -711,8 +820,11 @@ const THEMES = {
       const bar = document.getElementById("disk-breadcrumbs");
       if (!currentDiskScan) return;
       const crumbs = currentDiskScan.breadcrumbs || [];
-      bar.innerHTML = crumbs.map((c, i) => `
-        ${i > 0 ? `<span class="text-dim">›</span>` : ""}
+      const upBtn = crumbs.length > 1
+        ? `<button type="button" class="crumb-btn" data-action="disk-cd" data-path="${esc(crumbs[crumbs.length - 2].path)}" title="Subir un nivel">⬆ Subir</button>`
+        : "";
+      bar.innerHTML = upBtn + crumbs.map((c, i) => `
+        ${i > 0 || upBtn ? `<span class="text-dim">›</span>` : ""}
         <button type="button" class="crumb-btn" data-action="disk-cd" data-path="${esc(c.path)}">${esc(c.name)}</button>
       `).join("");
     }
@@ -721,8 +833,16 @@ const THEMES = {
       const tbody = document.getElementById("disk-entries-tbody");
       if (!currentDiskScan) return;
       const q = (document.getElementById("disk-search").value || "").toLowerCase();
+      const extF = (document.getElementById("disk-ext-filter") || {}).value || "all";
       let list = (currentDiskScan.entries || []).filter(e => {
         if (q && !e.name.toLowerCase().includes(q)) return false;
+        if (extF !== "all") {
+          const low = (e.name || "").toLowerCase();
+          if (extF === ".zip" && !/\.(zip|rar|7z)$/.test(low)) return false;
+          else if (extF === ".log" && !/\.(log|tmp)$/.test(low)) return false;
+          else if (extF === ".exe" && !/\.(exe|msi)$/.test(low)) return false;
+          else if (extF !== ".zip" && extF !== ".log" && extF !== ".exe" && !low.endsWith(extF)) return false;
+        }
         return true;
       });
       list = list.slice().sort((a, b) => {
@@ -788,7 +908,7 @@ const THEMES = {
           return `
             <div class="sub-item">
               <div class="sub-left">
-                <input type="checkbox" class="sub-clean-chk" data-path="${esc(ch.path)}" ${ch.whitelisted ? "disabled" : (cat.is_safe_cache ? "checked" : "")} />
+                <input type="checkbox" class="sub-clean-chk" data-path="${esc(ch.path)}" data-mb="${Number(ch.size_mb || 0)}" data-safe="${cat.is_safe_cache ? "1" : "0"}" ${ch.whitelisted ? "disabled" : (cat.is_safe_cache ? "checked" : "")} />
                 <span class="mono">${ch.is_dir ? "📁" : "📄"} <strong>${esc(ch.name)}</strong></span>
                 <span class="badge badge-accent">${chSize}</span>
               </div>
@@ -819,6 +939,7 @@ const THEMES = {
           </div>
         `;
       }).join("");
+      updateCleanerSelectedMb();
     }
 
     async function syncSettingsForm() {
@@ -1104,6 +1225,7 @@ const THEMES = {
         return;
       }
       const maxB = Math.max(1, files[0].size_bytes);
+      lastGiantsFiles = files;
       tbody.innerHTML = files.map(f => {
         const pct = Math.min(100, Math.round((f.size_bytes / maxB) * 100));
         return `
@@ -1204,12 +1326,29 @@ const THEMES = {
       const totalGb = (allGames.reduce((acc, g) => acc + (g.size_mb || 0), 0) / 1024).toFixed(1);
       document.getElementById("games-summary-sub").textContent =
         `${allGames.length} juegos detectados (~${totalGb} GB totales) · Lanza con Boost + GPU o mueve entre C: y E: sin reinstalar.`;
+      renderGamesTable();
+    }
+
+    function renderGamesTable() {
       const tbody = document.getElementById("games-tbody");
-      if (!allGames.length) {
-        tbody.innerHTML = `<tr><td colspan="5" class="text-muted">No se detectaron juegos instalados en Steam, Epic o Riot.</td></tr>`;
+      if (!tbody) return;
+      const q = ((document.getElementById("games-search") || {}).value || "").toLowerCase();
+      const plat = (document.getElementById("games-platform-filter") || {}).value || "all";
+      const list = allGames.filter(g => {
+        if (q && !(g.name || "").toLowerCase().includes(q) && !(g.install_dir || "").toLowerCase().includes(q)) return false;
+        if (plat !== "all") {
+          const gp = (g.platform || "").toLowerCase();
+          if (plat === "other" && /steam|epic|riot|xbox|store|gog/.test(gp)) return false;
+          if (plat !== "other" && !gp.includes(plat)) return false;
+        }
+        return true;
+      });
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="text-muted">${allGames.length ? "Sin juegos que coincidan con el filtro." : "No se detectaron juegos instalados en Steam, Epic o Riot."}</td></tr>`;
         return;
       }
-      tbody.innerHTML = allGames.map((g, idx) => {
+      tbody.innerHTML = list.map(g => {
+        const idx = allGames.indexOf(g);
         const moveTarget = g.drive === "C:" ? "E:" : "C:";
         const drvCls = g.drive === "C:" ? "badge-amber" : "badge-emerald";
         return `
@@ -1329,22 +1468,35 @@ const THEMES = {
       tbody.innerHTML = `<tr><td colspan="5" class="text-muted">⏳ Escaneando puertos TCP abiertos...</td></tr>`;
       const d = await api("/api/security/ports");
       if (!d.ok) return;
-      const list = d.ports || [];
+      allSecurityPorts = d.ports || [];
+      renderSecurityPorts();
+    }
+
+    function renderSecurityPorts() {
+      const tbody = document.getElementById("sec-ports-tbody");
+      if (!tbody) return;
+      const q = ((document.getElementById("sec-ports-search") || {}).value || "").toLowerCase();
+      const onlyFlagged = Boolean((document.getElementById("chk-sec-only-flagged") || {}).checked);
+      const list = allSecurityPorts.filter(p => {
+        if (onlyFlagged && !p.flagged && !p.external_exposed) return false;
+        if (q && !String(p.port).includes(q) && !(p.process_name || "").toLowerCase().includes(q) && !(p.address || "").toLowerCase().includes(q)) return false;
+        return true;
+      });
       if (!list.length) {
-        tbody.innerHTML = `<tr><td colspan="5" class="text-muted">Sin puertos de escucha detectados.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="text-muted">${allSecurityPorts.length ? "Sin puertos para este filtro." : "Sin puertos de escucha detectados."}</td></tr>`;
         return;
       }
       tbody.innerHTML = list.map(p => `
         <tr>
-          <td class="mono text-accent">:${p.port}</td>
+          <td class="mono text-accent">:${esc(p.port)}</td>
           <td class="mono text-muted">${esc(p.address)}</td>
-          <td><strong>${esc(p.process_name)}</strong> <span class="mono text-muted">#${p.pid}</span></td>
+          <td><strong>${esc(p.process_name)}</strong> <span class="mono text-muted">#${esc(p.pid)}</span></td>
           <td>${p.flagged ? `<span class="badge badge-crimson">⚠ Expuesto (Revisar)</span>` : (p.external_exposed ? `<span class="badge badge-amber">LAN / Externo</span>` : `<span class="badge badge-emerald">Localhost</span>`)}</td>
           <td class="td-right">
             <div class="row-actions-end">
               ${p.exe_path ? `<button type="button" class="btn btn-sm" data-action="open-path" data-path="${esc(p.exe_path)}">📂</button>` : ""}
-              <button type="button" class="btn btn-amber btn-sm" data-action="fw-block" data-pid="${p.pid}" data-name="${esc(p.process_name)}">🚫 Firewall</button>
-              <button type="button" class="btn btn-danger btn-sm" data-action="kill-proc" data-pid="${p.pid}" data-name="${esc(p.process_name)}">✕ Cerrar</button>
+              <button type="button" class="btn btn-amber btn-sm" data-action="fw-block" data-pid="${esc(p.pid)}" data-name="${esc(p.process_name)}">🚫 Firewall</button>
+              <button type="button" class="btn btn-danger btn-sm" data-action="kill-proc" data-pid="${esc(p.pid)}" data-name="${esc(p.process_name)}">✕ Cerrar</button>
             </div>
           </td>
         </tr>
@@ -1376,7 +1528,7 @@ const THEMES = {
       const r = d.report;
       box.innerHTML = `
         <div class="sub-capsule">
-          <span>⚙️ <strong>CPU Multi-Core (${r.threads_used} hilos)</strong></span>
+          <span>⚙️ <strong>CPU Multi-Core (${esc(r.threads_used)} hilos)</strong></span>
           <span class="badge badge-accent">${r.cpu_score_pts} pts (${r.cpu_elapsed_ms} ms)</span>
         </div>
         ${(r.disks || []).map(dk => `
@@ -1652,9 +1804,19 @@ const THEMES = {
         const g = allGames[Number(el.dataset.gidx)];
         const target = el.dataset.target;
         if (!g || !target) return;
+        let spaceWarn = "";
+        const drvList = (lastTelemetry && lastTelemetry.disks) || allDrives || [];
+        const tDrv = drvList.find(d => String(d.mount || d.drive || "").toUpperCase().startsWith(target.toUpperCase()));
+        if (tDrv && g.size_mb) {
+          const freeGb = Number(tDrv.free_gb ?? tDrv.avail_gb ?? 0);
+          const gameGb = Number(g.size_mb) / 1024;
+          spaceWarn = freeGb < gameGb
+            ? `\n\n⚠️ ADVERTENCIA: ${target} solo tiene ${freeGb.toFixed(1)} GB libres y el juego ocupa ${gameGb.toFixed(1)} GB.`
+            : `\n\n✅ Espacio libre en ${target}: ${freeGb.toFixed(1)} GB (juego: ${gameGb.toFixed(1)} GB).`;
+        }
         const { confirmed } = await vkConfirm({
           title: `🚚 Mover "${g.name}" a ${target}`,
-          body: `Se copiará con robocopy multihilo hacia ${target}\\VALKYRIE_MovedGames y se creará un enlace simbólico NTFS (Junction) para que ${g.platform} siga abriéndolo sin reinstalar.\n\nAsegúrate de que el juego esté cerrado.`,
+          body: `Se copiará con robocopy multihilo hacia ${target}\\VALKYRIE_MovedGames y se creará un enlace simbólico NTFS (Junction) para que ${g.platform} siga abriéndolo sin reinstalar.${spaceWarn}\n\nAsegúrate de que el juego esté cerrado.`,
           confirmText: `🚚 Mover a ${target}`
         });
         if (!confirmed) return;
@@ -1889,7 +2051,38 @@ const THEMES = {
         "🔄 Listar": "🔄 List",
         "➕ Crear Punto": "➕ Create Point",
         "🔋 GESTOR DE ENERGÍA, HIBERNACIÓN Y RENDIMIENTO": "🔋 POWER, HIBERNATION & PERFORMANCE MANAGER",
-        "🔄 Consultar": "🔄 Check Status"
+        "🔄 Consultar": "🔄 Check Status",
+        "⚡ BENCHMARK DNS & CAMBIO RÁPIDO 1-CLIC (v10.0)": "⚡ DNS BENCHMARK & 1-CLICK SWITCHER (v10.0)",
+        "🧩 AUDITOR DE DRIVERS & REPARACIÓN 1-CLIC (v10.0)": "🧩 DRIVER AUDITOR & 1-CLICK REPAIR (v10.0)",
+        "⚡ Aplicar DNS Custom": "⚡ Apply Custom DNS",
+        "☑ Seleccionar todo seguro": "☑ Select All Safe",
+        "⬇ Exportar CSV": "⬇ Export CSV",
+        "⬇ Respaldo JSON": "⬇ Backup JSON",
+        "⬇ Reporte Forense JSON": "⬇ Forensic JSON",
+        "⬇ Exportar Auditoría JSON": "⬇ Export Audit JSON",
+        "⬇ Exportar Config JSON": "⬇ Export Config JSON",
+        "⬆ Importar Config JSON": "⬆ Import Config JSON",
+        "🧪 Probar conexión IA": "🧪 Test AI Connection",
+        "🗑 Limpiar historial": "🗑 Clear History",
+        "🧹 Liberar RAM": "🧹 Free RAM",
+        "📈 Ventana: 2m": "📈 Window: 2m",
+        "📈 Ventana: 10m": "📈 Window: 10m",
+        "⬇ JSON": "⬇ JSON",
+        "⬇ CSV": "⬇ CSV",
+        "Solo antiguos (>18m)": "Outdated only (>18m)",
+        "Incluir sfc /scannow": "Include sfc /scannow",
+        "Solo externos / marcados": "External / flagged only",
+        "Solo con error": "Errors only",
+        "Solo rotas / duplicadas": "Broken / duplicates only",
+        "Buscar proceso o ruta .exe...": "Search process or .exe path...",
+        "Filtrar aplicación conectada o servidor remoto...": "Filter connected app or remote server...",
+        "DNS Custom IPv4 (ej: 1.1.1.1 o 192.168.1.1)": "Custom IPv4 DNS (e.g. 1.1.1.1 or 192.168.1.1)",
+        "Buscar juego por nombre o ruta...": "Search game by name or path...",
+        "Filtrar puerto, proceso o dirección...": "Filter port, process or address...",
+        "Filtrar evento, proveedor o código...": "Filter event, provider or code...",
+        "Filtrar entradas de hosts por dominio o IP...": "Filter hosts entries by domain or IP...",
+        "Filtrar dispositivo, clase o fabricante...": "Filter device, class or manufacturer...",
+        "PIN (6 dígitos)": "PIN (6 digits)"
       },
       pt: {
         "MÓDULOS DE INGENIERÍA": "MÓDULOS DE ENGENHARIA",
@@ -2033,7 +2226,38 @@ const THEMES = {
         "🔄 Listar": "🔄 Listar",
         "➕ Crear Punto": "➕ Criar Ponto",
         "🔋 GESTOR DE ENERGÍA, HIBERNACIÓN Y RENDIMIENTO": "🔋 GERENCIADOR DE ENERGIA, HIBERNAÇÃO E DESEMPENHO",
-        "🔄 Consultar": "🔄 Consultar"
+        "🔄 Consultar": "🔄 Consultar",
+        "⚡ BENCHMARK DNS & CAMBIO RÁPIDO 1-CLIC (v10.0)": "⚡ BENCHMARK DNS & TROCA RÁPIDA 1-CLIQUE (v10.0)",
+        "🧩 AUDITOR DE DRIVERS & REPARACIÓN 1-CLIC (v10.0)": "🧩 AUDITOR DE DRIVERS & REPARO 1-CLIQUE (v10.0)",
+        "⚡ Aplicar DNS Custom": "⚡ Aplicar DNS Custom",
+        "☑ Seleccionar todo seguro": "☑ Selecionar Tudo Seguro",
+        "⬇ Exportar CSV": "⬇ Exportar CSV",
+        "⬇ Respaldo JSON": "⬇ Backup JSON",
+        "⬇ Reporte Forense JSON": "⬇ Relatório Forense JSON",
+        "⬇ Exportar Auditoría JSON": "⬇ Exportar Auditoria JSON",
+        "⬇ Exportar Config JSON": "⬇ Exportar Config JSON",
+        "⬆ Importar Config JSON": "⬆ Importar Config JSON",
+        "🧪 Probar conexión IA": "🧪 Testar Conexão IA",
+        "🗑 Limpiar historial": "🗑 Limpar Histórico",
+        "🧹 Liberar RAM": "🧹 Liberar RAM",
+        "📈 Ventana: 2m": "📈 Janela: 2m",
+        "📈 Ventana: 10m": "📈 Janela: 10m",
+        "⬇ JSON": "⬇ JSON",
+        "⬇ CSV": "⬇ CSV",
+        "Solo antiguos (>18m)": "Apenas antigos (>18m)",
+        "Incluir sfc /scannow": "Incluir sfc /scannow",
+        "Solo externos / marcados": "Apenas externos / marcados",
+        "Solo con error": "Apenas com erro",
+        "Solo rotas / duplicadas": "Apenas quebradas / duplicadas",
+        "Buscar proceso o ruta .exe...": "Buscar processo ou caminho .exe...",
+        "Filtrar aplicación conectada o servidor remoto...": "Filtrar app conectado ou servidor remoto...",
+        "DNS Custom IPv4 (ej: 1.1.1.1 o 192.168.1.1)": "DNS Custom IPv4 (ex: 1.1.1.1 ou 192.168.1.1)",
+        "Buscar juego por nombre o ruta...": "Buscar jogo por nome ou caminho...",
+        "Filtrar puerto, proceso o dirección...": "Filtrar porta, processo ou endereço...",
+        "Filtrar evento, proveedor o código...": "Filtrar evento, provedor ou código...",
+        "Filtrar entradas de hosts por dominio o IP...": "Filtrar entradas hosts por domínio ou IP...",
+        "Filtrar dispositivo, clase o fabricante...": "Filtrar dispositivo, classe ou fabricante...",
+        "PIN (6 dígitos)": "PIN (6 dígitos)"
       }
     };
 
@@ -2041,7 +2265,7 @@ const THEMES = {
       const target = lang || "es";
       document.documentElement.lang = target;
       const map = I18N_PHRASES[target] || {};
-      const sel = ".nav-label, .section-title, .section-sub, .card-tag > span:first-child, th, button, option";
+      const sel = ".nav-label, .section-title, .section-sub, .card-tag > span:first-child, th, button, option, label.sub-capsule > span";
       document.querySelectorAll(sel).forEach(el => {
         if (el.children.length > 0) return;
         const cur = el.textContent.trim().replace(/\s+/g, " ");
@@ -2049,6 +2273,21 @@ const THEMES = {
         if (!el.dataset.i18nEs) el.dataset.i18nEs = cur;
         const orig = el.dataset.i18nEs;
         el.textContent = target === "es" ? orig : (map[orig] || orig);
+      });
+      document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach(el => {
+        if (!el.dataset.i18nPh) el.dataset.i18nPh = el.getAttribute("placeholder") || "";
+        const orig = el.dataset.i18nPh;
+        el.setAttribute("placeholder", target === "es" ? orig : (map[orig] || orig));
+      });
+      document.querySelectorAll("[title]").forEach(el => {
+        if (!el.dataset.i18nTitle) el.dataset.i18nTitle = el.getAttribute("title") || "";
+        const orig = el.dataset.i18nTitle;
+        el.setAttribute("title", target === "es" ? orig : (map[orig] || orig));
+      });
+      document.querySelectorAll("[aria-label]").forEach(el => {
+        if (!el.dataset.i18nAria) el.dataset.i18nAria = el.getAttribute("aria-label") || "";
+        const orig = el.dataset.i18nAria;
+        el.setAttribute("aria-label", target === "es" ? orig : (map[orig] || orig));
       });
     }
 
@@ -2150,11 +2389,11 @@ const THEMES = {
     function renderCmdK(q = "") {
       const box = document.getElementById("cmdk-list");
       const ql = q.trim().toLowerCase();
-      const filtered = CMDK_ITEMS.filter(it => !ql || it.label.toLowerCase().includes(ql) || it.tag.toLowerCase().includes(ql));
+      const filtered = CMDK_ITEMS.filter(it => !ql || t(it.label).toLowerCase().includes(ql) || it.label.toLowerCase().includes(ql) || it.tag.toLowerCase().includes(ql));
       box.innerHTML = filtered.map((it, i) => `
         <button type="button" class="cmdk-item ${i === 0 ? "active" : ""}" data-cmdk-idx="${CMDK_ITEMS.indexOf(it)}">
-          <span>${esc(it.label)}</span>
-          <span class="badge badge-dim">${esc(it.tag)}</span>
+          <span>${esc(t(it.label))}</span>
+          <span class="badge badge-dim">${esc(t(it.tag))}</span>
         </button>
       `).join("");
     }
@@ -2573,7 +2812,7 @@ const THEMES = {
       shieldState.lastSha = r.sha256;
       $id("hash-result-box").innerHTML = `
         <div class="sub-capsule"><span class="mono"><strong>${esc(r.file_name)}</strong></span><span class="badge badge-dim">${r.size_mb} MB</span></div>
-        <div class="sub-capsule"><span class="mono" style="word-break:break-all;font-size:11px">${esc(r.sha256)}</span></div>
+        <div class="sub-capsule"><span class="spec-val">${esc(r.sha256)}</span></div>
         <div class="row-actions">
           <button type="button" class="btn btn-primary btn-sm" id="btn-vt-open">🔎 Abrir en VirusTotal</button>
         </div>`;
@@ -2584,16 +2823,21 @@ const THEMES = {
     }
 
     function renderHostsList(entries) {
-      $id("hosts-box").innerHTML = (entries || []).length
-        ? entries.map(e => `
+      if (entries !== undefined) allHostsEntries = entries || [];
+      const q = (($id("hosts-search") || {}).value || "").toLowerCase();
+      const list = allHostsEntries.filter(e =>
+        !q || (e.domain || "").toLowerCase().includes(q) || (e.ip || "").toLowerCase().includes(q)
+      );
+      $id("hosts-box").innerHTML = list.length
+        ? list.map(e => `
             <div class="sub-capsule">
               <span class="mono">${e.enabled ? "🟢" : "⚪"} <strong>${esc(e.domain)}</strong> <span class="text-muted">→ ${esc(e.ip)}</span></span>
               <span class="row-actions">
-                <button type="button" class="btn btn-sm" data-hosts-toggle="${e.line_idx}">${e.enabled ? "Pausar" : "Activar"}</button>
-                <button type="button" class="btn btn-danger btn-sm" data-hosts-del="${e.line_idx}">✕</button>
+                <button type="button" class="btn btn-sm" data-hosts-toggle="${esc(e.line_idx)}">${e.enabled ? "Pausar" : "Activar"}</button>
+                <button type="button" class="btn btn-danger btn-sm" data-hosts-del="${esc(e.line_idx)}">✕</button>
               </span>
             </div>`).join("")
-        : `<div class="sub-capsule"><span class="text-muted">No hay entradas personalizadas en el archivo hosts.</span></div>`;
+        : `<div class="sub-capsule"><span class="text-muted">${allHostsEntries.length ? "Sin entradas hosts para este filtro." : "No hay entradas personalizadas en el archivo hosts."}</span></div>`;
     }
 
     async function loadHostsList() {
@@ -2610,9 +2854,14 @@ const THEMES = {
       if (r.ok) { $id("hosts-domain").value = ""; renderHostsList(r.entries); }
     }
 
-    async function loadUsbDevices() {
-      const d = await api("/api/usb/list");
-      const devs = d.devices || [];
+    function renderUsbDevices() {
+      const q = (($id("usb-search") || {}).value || "").toLowerCase();
+      const onlyErr = Boolean(($id("chk-usb-errors") || {}).checked);
+      const devs = allUsbDevices.filter(x => {
+        if (onlyErr && x.status === "OK") return false;
+        if (q && !(x.name || "").toLowerCase().includes(q) && !(x.class || "").toLowerCase().includes(q) && !(x.manufacturer || "").toLowerCase().includes(q)) return false;
+        return true;
+      });
       $id("usb-tbody").innerHTML = devs.length
         ? devs.map(x => `
             <tr>
@@ -2622,7 +2871,13 @@ const THEMES = {
               <td><span class="badge ${x.status === "OK" ? "badge-emerald" : "badge-amber"}">${esc(x.status)}</span></td>
               <td class="td-right"><button type="button" class="btn btn-sm" data-usb-rst="${esc(x.instance_id)}">🔄 Reiniciar</button></td>
             </tr>`).join("")
-        : `<tr><td colspan="5" class="text-muted">Sin periféricos detectados.</td></tr>`;
+        : `<tr><td colspan="5" class="text-muted">${allUsbDevices.length ? "Sin periféricos para este filtro." : "Sin periféricos detectados."}</td></tr>`;
+    }
+
+    async function loadUsbDevices() {
+      const d = await api("/api/usb/list");
+      allUsbDevices = d.devices || [];
+      renderUsbDevices();
     }
 
     [
@@ -2718,8 +2973,11 @@ const THEMES = {
     }
 
     function renderPathEntries(entries) {
-      $id("path-box").innerHTML = (entries || []).length
-        ? entries.map(e => `
+      if (entries !== undefined) allPathEntries = entries || [];
+      const onlyIssues = Boolean(($id("chk-path-issues") || {}).checked);
+      const list = allPathEntries.filter(e => !onlyIssues || !e.exists || e.duplicate);
+      $id("path-box").innerHTML = list.length
+        ? list.map(e => `
             <div class="sub-capsule">
               <span class="mono"><span class="badge badge-dim">${e.scope === "system" ? "SYS" : "USR"}</span> ${esc(e.path)}</span>
               <span class="row-actions">
@@ -2728,7 +2986,7 @@ const THEMES = {
                 <button type="button" class="btn btn-danger btn-sm" data-path-del="${esc(e.path)}" data-path-scope="${esc(e.scope)}">✕</button>
               </span>
             </div>`).join("")
-        : `<div class="sub-capsule"><span class="text-muted">No se encontraron entradas PATH.</span></div>`;
+        : `<div class="sub-capsule"><span class="text-muted">${allPathEntries.length ? "Todas las entradas PATH están sanas y sin duplicados." : "No se encontraron entradas PATH."}</span></div>`;
     }
 
     async function loadPathEntries() {
@@ -2782,9 +3040,9 @@ const THEMES = {
     // =====================================================================
     // v9.0: AUDITOR DE DRIVERS Y REPARACIÓN COMPLETA 1-CLIC
     // =====================================================================
-    async function auditDrivers() {
-      const d = await api("/api/system/drivers");
-      const list = d.drivers || [];
+    function renderDriversList() {
+      const onlyOld = Boolean(($id("chk-drivers-outdated") || {}).checked);
+      const list = allDriversList.filter(dr => !onlyOld || dr.outdated);
       $id("drivers-box").innerHTML = list.length
         ? list.map(dr => `
             <div class="sub-capsule">
@@ -2794,18 +3052,27 @@ const THEMES = {
                 <span class="badge ${dr.outdated ? "badge-amber" : "badge-emerald"}">${dr.outdated ? `⚠ ${Math.round(dr.age_days / 30)} meses` : "✓ Al día"}</span>
               </span>
             </div>`).join("")
-        : `<div class="sub-capsule"><span class="text-muted">No se encontraron controladores firmados.</span></div>`;
+        : `<div class="sub-capsule"><span class="text-muted">${allDriversList.length ? "Todos tus controladores auditados están al día." : "No se encontraron controladores firmados."}</span></div>`;
+    }
+
+    async function auditDrivers() {
+      const d = await api("/api/system/drivers");
+      allDriversList = d.drivers || [];
+      renderDriversList();
       toast(`🧩 ${d.total || 0} drivers auditados · ${d.outdated || 0} antiguos (>18 meses).`);
     }
 
     async function runFullRepair() {
+      const sfcScan = Boolean(($id("chk-repair-sfc") || {}).checked);
       const ok = await vkConfirm({
         title: "Reparación Completa 1-Clic",
-        body: "Limpiará la caché DNS, archivos temporales seguros y verificará la integridad de Windows con DISM. Es 100% seguro.",
+        body: sfcScan
+          ? "Limpiará la caché DNS, archivos temporales seguros y ejecutará DISM + sfc /scannow (puede tardar varios minutos). Es 100% seguro."
+          : "Limpiará la caché DNS, archivos temporales seguros y verificará la integridad de Windows con DISM. Es 100% seguro.",
         confirmText: "Ejecutar Reparación"
       });
       if (!ok.confirmed) return;
-      const r = await api("/api/repair/full-auto", "POST", {});
+      const r = await api("/api/repair/full-auto", "POST", { sfc_scan: sfcScan });
       toast(r.message || r.error);
     }
 
@@ -2822,6 +3089,11 @@ const THEMES = {
       if (!box) return;
       box.innerHTML = `<div class="sub-capsule"><span class="text-muted">Midiendo latencia a Cloudflare, Google, Quad9, AdGuard y OpenDNS…</span></div>`;
       const d = await api("/api/dns/benchmark");
+      const activeBanner = $id("dns-active-banner");
+      if (activeBanner) {
+        const curDns = Array.isArray(d.current_dns) && d.current_dns.length ? d.current_dns.join(", ") : "DHCP / Automático";
+        activeBanner.innerHTML = `<span class="mono">🌐 Adaptador: <strong>${esc(d.active_adapter || "Activo")}</strong> · DNS actual: <strong class="text-accent">${esc(curDns)}</strong></span>${d.recommended ? `<span class="badge badge-emerald">Recomendado: ${esc(String(d.recommended).toUpperCase())}</span>` : ""}`;
+      }
       const list = d.servers || d.results || d.dns || [];
       if (!list.length) {
         box.innerHTML = `<div class="sub-capsule"><span class="text-muted">${esc(d.error || "No se obtuvieron resultados de latencia DNS.")}</span></div>`;
@@ -2845,7 +3117,7 @@ const THEMES = {
               <strong>${esc(s.name || preset)}</strong>
               <span class="badge ${badgeCls}">${ok ? `${Math.round(ms)} ms` : "Sin respuesta"}</span>
             </div>
-            <div class="mono text-muted">${esc(ip)}${s.secondary ? ` · ${esc(s.secondary)}` : ""}</div>
+            <div class="mono text-muted">${esc(ip)}${s.secondary ? ` · ${esc(s.secondary)}` : ""}${s.jitter_ms != null ? ` · Jitter ${Number(s.jitter_ms).toFixed(1)} ms` : ""}</div>
             <div class="dns-item-foot">
               ${isBest ? `<span class="badge badge-accent">🏆 Más rápido</span>` : `<span class="text-muted">${esc(s.note || "IPv4")}</span>`}
               <button type="button" class="btn btn-emerald btn-sm" data-dns-preset="${esc(preset)}">⚡ Aplicar</button>
@@ -3003,6 +3275,16 @@ const THEMES = {
     }
 
     async function togglePowerFeature(feature, enable) {
+      if (feature === "hibernation") {
+        const ok = await vkConfirm({
+          title: enable ? "Activar Hibernación" : "Desactivar Hibernación",
+          body: enable
+            ? "Creará hiberfil.sys en disco C: para permitir hibernar Windows."
+            : "Desactivará la hibernación y eliminará hiberfil.sys liberando varios GB en disco C:. Puedes reactivarla en 1 clic.",
+          confirmText: enable ? "Activar" : "Desactivar"
+        });
+        if (!ok.confirmed) return;
+      }
       const r = await api("/api/power/features", "POST", { feature, enable });
       toast(r.message || r.error || (r.ok ? "Configuración de energía actualizada." : "No se pudo aplicar el cambio."));
       loadPowerFeatures();
@@ -3028,3 +3310,222 @@ const THEMES = {
         togglePowerFeature(b.dataset.powerFeat, b.dataset.powerEnable === "true");
       });
     }
+
+    // =====================================================================
+    // v10.0: 15-ISLAND UX CONTROLS, EXPORTS, FILTERS, AI TEST & A11Y
+    // =====================================================================
+    function updateCleanerSelectedMb() {
+      const badge = $id("clean-selected-badge");
+      if (!badge) return;
+      let totalMb = 0;
+      document.querySelectorAll("#tree-container .sub-clean-chk:checked").forEach(chk => {
+        totalMb += Number(chk.dataset.mb || 0);
+      });
+      badge.textContent = `${fmtSizeMb(totalMb)} seleccionados`;
+    }
+
+    if ($id("tree-container")) {
+      $id("tree-container").addEventListener("change", e => {
+        if (e.target.classList.contains("sub-clean-chk")) updateCleanerSelectedMb();
+      });
+    }
+    if ($id("btn-clean-select-safe")) {
+      $id("btn-clean-select-safe").addEventListener("click", () => {
+        document.querySelectorAll("#tree-container .sub-clean-chk").forEach(chk => {
+          if (!chk.disabled && chk.dataset.safe === "1") chk.checked = true;
+        });
+        updateCleanerSelectedMb();
+        toast("☑ Cachés seguras seleccionadas.");
+      });
+    }
+
+    if ($id("btn-telem-win")) {
+      $id("btn-telem-win").addEventListener("click", () => {
+        telemWindowSamples = telemWindowSamples === 120 ? 600 : 120;
+        const targetLen = telemWindowSamples;
+        [histCpu, histRam, histPing].forEach(arr => {
+          while (arr.length < targetLen) arr.unshift(0);
+          while (arr.length > targetLen) arr.shift();
+        });
+        $id("btn-telem-win").textContent = telemWindowSamples === 120 ? t("📈 Ventana: 2m") : t("📈 Ventana: 10m");
+      });
+    }
+    if ($id("btn-telem-json")) {
+      $id("btn-telem-json").addEventListener("click", () => {
+        if (!lastTelemetry) return toast("Esperando primera muestra de telemetría...");
+        exportSafeJson("valkyrie-telemetry.json", { exported_at: new Date().toISOString(), telemetry: lastTelemetry });
+      });
+    }
+    if ($id("btn-telem-csv")) {
+      $id("btn-telem-csv").addEventListener("click", () => {
+        const rows = histCpu.map((c, i) => [i + 1, Number(c || 0).toFixed(1), Number(histRam[i] || 0).toFixed(1), Number(histPing[i] || 0).toFixed(1)]);
+        exportSafeCsv("valkyrie-telemetry-history.csv", ["Sample", "CPU_Pct", "RAM_Pct", "Ping_ms"], rows);
+      });
+    }
+
+    document.querySelectorAll(".th-sort[data-psort]").forEach(th => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.psort;
+        if (procSortKey === key) procSortDir *= -1;
+        else { procSortKey = key; procSortDir = key === "name" ? 1 : -1; }
+        renderProcesses();
+      });
+    });
+    if ($id("btn-proc-csv")) {
+      $id("btn-proc-csv").addEventListener("click", () => {
+        exportSafeCsv("valkyrie-processes.csv", ["PID", "Name", "CPU_Pct", "RAM_MB", "GPU_Bound", "Path"],
+          allProcs.map(p => [p.pid, p.name, Number(p.cpu_pct || 0).toFixed(1), Number(p.ram_mb || 0).toFixed(1), p.rx570_bound ? "GPU" : "Auto", p.exe_path || ""]));
+      });
+    }
+
+    if ($id("startup-status-filter")) $id("startup-status-filter").addEventListener("change", renderStartups);
+    if ($id("btn-startup-json")) {
+      $id("btn-startup-json").addEventListener("click", () => {
+        exportSafeJson("valkyrie-startups-backup.json", { exported_at: new Date().toISOString(), count: allStartups.length, items: allStartups });
+      });
+    }
+
+    if ($id("net-apps-search")) $id("net-apps-search").addEventListener("input", () => renderNetworkView(lastNetData));
+    if ($id("btn-dns-custom")) {
+      $id("btn-dns-custom").addEventListener("click", () => withBusy("btn-dns-custom", async () => {
+        const ip = (($id("dns-custom-ip") || {}).value || "").trim();
+        if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip) || ip.split(".").some(n => Number(n) > 255)) {
+          return toast("⚠️ Ingresa una dirección IPv4 válida (ej: 1.1.1.1).");
+        }
+        const ok = await vkConfirm({
+          title: `Aplicar DNS Custom → ${ip}`,
+          body: `Configurará ${ip} como servidor DNS IPv4 en tu adaptador activo. Puedes revertir a Auto (DHCP) en 1 clic.`,
+          confirmText: "Aplicar DNS"
+        });
+        if (!ok.confirmed) return;
+        const r = await api("/api/dns/set", "POST", { preset: "custom", custom_ip: ip, primary: ip });
+        toast(r.message || r.error || (r.ok ? `DNS custom ${ip} aplicado.` : "No se pudo aplicar DNS custom."));
+      }));
+    }
+
+    if ($id("btn-apps-csv")) {
+      $id("btn-apps-csv").addEventListener("click", () => {
+        exportSafeCsv("valkyrie-apps.csv", ["Name", "Version", "InstallDate", "Publisher", "Drive", "Size_MB"],
+          allApps.map(a => [a.name, a.version || "", a.install_date || "", a.publisher || "", a.drive || "", Number(a.size_mb || 0).toFixed(1)]));
+      });
+    }
+
+    if ($id("disk-ext-filter")) $id("disk-ext-filter").addEventListener("change", renderDiskEntries);
+    if ($id("btn-disk-giants-csv")) {
+      $id("btn-disk-giants-csv").addEventListener("click", () => {
+        const src = lastGiantsFiles.length ? lastGiantsFiles : ((currentDiskScan && currentDiskScan.entries) || []);
+        if (!src.length) return toast("Primero escanea un disco o ejecuta Top 30 Gigantes.");
+        exportSafeCsv("valkyrie-disk-giants.csv", ["Name", "Size_MB", "Path"],
+          src.map(f => [f.name, Number(f.size_mb || 0).toFixed(2), f.path || ""]));
+      });
+    }
+
+    if ($id("bb-search")) $id("bb-search").addEventListener("input", renderBlackboxEvents);
+    if ($id("bb-sev-filter")) $id("bb-sev-filter").addEventListener("change", renderBlackboxEvents);
+    if ($id("btn-bb-json")) {
+      $id("btn-bb-json").addEventListener("click", () => {
+        if (!lastBlackbox) return toast("Abre o actualiza la Caja Negra primero.");
+        exportSafeJson("valkyrie-blackbox-forensic.json", { exported_at: new Date().toISOString(), blackbox: lastBlackbox });
+      });
+    }
+
+    if ($id("btn-chat-clear")) {
+      $id("btn-chat-clear").addEventListener("click", () => {
+        const box = $id("chat-messages");
+        if (!box) return;
+        box.innerHTML = `<div class="chat-bubble bot"><div class="chat-meta">JARVIS × VALKYRIE // LISTO</div>Historial limpiado. Pregúntame lo que necesites sobre tu PC o cualquier juego.</div>`;
+        toast("🗑 Historial del chat limpiado.");
+      });
+    }
+
+    if ($id("games-search")) $id("games-search").addEventListener("input", renderGamesTable);
+    if ($id("games-platform-filter")) $id("games-platform-filter").addEventListener("change", renderGamesTable);
+
+    if ($id("sec-ports-search")) $id("sec-ports-search").addEventListener("input", renderSecurityPorts);
+    if ($id("chk-sec-only-flagged")) $id("chk-sec-only-flagged").addEventListener("change", renderSecurityPorts);
+    if ($id("btn-sec-ports-csv")) {
+      $id("btn-sec-ports-csv").addEventListener("click", () => {
+        exportSafeCsv("valkyrie-open-ports.csv", ["Port", "Address", "Process", "PID", "External", "Flagged"],
+          allSecurityPorts.map(p => [p.port, p.address, p.process_name, p.pid, p.external_exposed ? "Yes" : "No", p.flagged ? "Yes" : "No"]));
+      });
+    }
+
+    if ($id("chk-drivers-outdated")) $id("chk-drivers-outdated").addEventListener("change", renderDriversList);
+    if ($id("reg-box")) {
+      $id("reg-box").addEventListener("change", () => {
+        const cnt = document.querySelectorAll("#reg-box input[type='checkbox']:checked").length;
+        const b = $id("reg-selected-badge");
+        if (b) b.textContent = cnt > 0 ? `${cnt} seleccionados · BACKUP .REG` : "BACKUP .REG";
+      });
+    }
+
+    if ($id("hosts-search")) $id("hosts-search").addEventListener("input", () => renderHostsList());
+    if ($id("usb-search")) $id("usb-search").addEventListener("input", renderUsbDevices);
+    if ($id("chk-usb-errors")) $id("chk-usb-errors").addEventListener("change", renderUsbDevices);
+    if ($id("btn-shield-json")) {
+      $id("btn-shield-json").addEventListener("click", () => {
+        exportSafeJson("valkyrie-shield-audit.json", {
+          exported_at: new Date().toISOString(),
+          hosts_count: allHostsEntries.length,
+          hosts: allHostsEntries,
+          usb_count: allUsbDevices.length,
+          usb_devices: allUsbDevices
+        });
+      });
+    }
+
+    if ($id("chk-path-issues")) $id("chk-path-issues").addEventListener("change", () => renderPathEntries());
+
+    if ($id("btn-cfg-export")) {
+      $id("btn-cfg-export").addEventListener("click", () => {
+        if (!currentSettings) return toast("Configuración aún no cargada.");
+        const safeCfg = JSON.parse(JSON.stringify(currentSettings));
+        if (safeCfg.ai && typeof safeCfg.ai.api_key === "string" && safeCfg.ai.api_key.startsWith("dpapi:")) {
+          safeCfg.ai.api_key = "";
+        }
+        exportSafeJson("valkyrie-settings.json", safeCfg);
+      });
+    }
+    if ($id("btn-cfg-import") && $id("inp-cfg-import")) {
+      $id("btn-cfg-import").addEventListener("click", () => $id("inp-cfg-import").click());
+      $id("inp-cfg-import").addEventListener("change", async e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const parsed = JSON.parse(text);
+          if (!parsed || typeof parsed !== "object") throw new Error("JSON inválido");
+          const r = await api("/api/settings", "POST", parsed);
+          toast(r.ok ? "✓ Configuración importada y aplicada." : `⚠️ ${r.error || "No se pudo importar."}`);
+          if (r.ok && r.settings) {
+            currentSettings = r.settings;
+            syncSettingsForm();
+            applyThemeVisuals(currentSettings.theme, currentSettings.custom_hex);
+            applyPhaseAVisuals(currentSettings);
+          }
+        } catch (err) {
+          toast(`⚠️ Error al importar JSON: ${err.message}`);
+        } finally {
+          e.target.value = "";
+        }
+      });
+    }
+    if ($id("btn-test-ai")) {
+      $id("btn-test-ai").addEventListener("click", () => withBusy("btn-test-ai", async () => {
+        const payload = {
+          provider: ($id("sel-ai-provider") || {}).value || "auto",
+          api_key: ($id("inp-ai-key") || {}).value || "",
+          endpoint: ($id("inp-ai-endpoint") || {}).value || "",
+          model: ($id("inp-ai-model") || {}).value || ""
+        };
+        const r = await api("/api/chat/test", "POST", payload);
+        toast(r.ok ? `✅ ${r.message || "Conexión IA verificada."}` : `⚠️ ${r.error || r.message || "Error al probar IA."}`);
+      }));
+    }
+
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        const ob = $id("onboard-backdrop");
+        if (ob && ob.classList.contains("open")) ob.classList.remove("open");
+      }
+    });

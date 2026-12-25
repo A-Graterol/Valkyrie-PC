@@ -3,6 +3,140 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
+// ============================================================================
+// WIN32 DPAPI: CIFRADO EN REPOSO VINCULADO AL USUARIO WINDOWS ACTUAL
+// ============================================================================
+#[repr(C)]
+struct DataBlob {
+    cb_data: u32,
+    pb_data: *mut u8,
+}
+
+#[link(name = "crypt32")]
+extern "system" {
+    fn CryptProtectData(
+        p_data_in: *const DataBlob,
+        sz_data_descr: *const u16,
+        p_optional_entropy: *const DataBlob,
+        pv_reserved: *mut std::ffi::c_void,
+        p_prompt_struct: *mut std::ffi::c_void,
+        dw_flags: u32,
+        p_data_out: *mut DataBlob,
+    ) -> i32;
+    fn CryptUnprotectData(
+        p_data_in: *const DataBlob,
+        ppsz_data_descr: *mut *mut u16,
+        p_optional_entropy: *const DataBlob,
+        pv_reserved: *mut std::ffi::c_void,
+        p_prompt_struct: *mut std::ffi::c_void,
+        dw_flags: u32,
+        p_data_out: *mut DataBlob,
+    ) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn LocalFree(h_mem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
+}
+
+const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x01;
+
+fn hex_encode(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut s, "{:02x}", b);
+    }
+    s
+}
+
+fn hex_decode(hex: &str) -> Option<Vec<u8>> {
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    let bytes = hex.as_bytes();
+    for i in (0..bytes.len()).step_by(2) {
+        let pair = std::str::from_utf8(&bytes[i..i + 2]).ok()?;
+        let val = u8::from_str_radix(pair, 16).ok()?;
+        out.push(val);
+    }
+    Some(out)
+}
+
+pub fn dpapi_encrypt_string(plain: &str) -> String {
+    let trimmed = plain.trim();
+    if trimmed.is_empty() || trimmed.starts_with("dpapi:") {
+        return trimmed.to_string();
+    }
+    let mut input = trimmed.as_bytes().to_vec();
+    let in_blob = DataBlob {
+        cb_data: input.len() as u32,
+        pb_data: input.as_mut_ptr(),
+    };
+    let mut out_blob = DataBlob {
+        cb_data: 0,
+        pb_data: std::ptr::null_mut(),
+    };
+    unsafe {
+        let ok = CryptProtectData(
+            &in_blob,
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        );
+        if ok != 0 && !out_blob.pb_data.is_null() && out_blob.cb_data > 0 {
+            let slice = std::slice::from_raw_parts(out_blob.pb_data, out_blob.cb_data as usize);
+            let encoded = format!("dpapi:{}", hex_encode(slice));
+            LocalFree(out_blob.pb_data as *mut std::ffi::c_void);
+            return encoded;
+        }
+    }
+    trimmed.to_string()
+}
+
+pub fn dpapi_decrypt_string(stored: &str) -> String {
+    let trimmed = stored.trim();
+    let Some(hex_part) = trimmed.strip_prefix("dpapi:") else {
+        return trimmed.to_string();
+    };
+    let Some(mut cipher) = hex_decode(hex_part) else {
+        return String::new();
+    };
+    if cipher.is_empty() {
+        return String::new();
+    }
+    let in_blob = DataBlob {
+        cb_data: cipher.len() as u32,
+        pb_data: cipher.as_mut_ptr(),
+    };
+    let mut out_blob = DataBlob {
+        cb_data: 0,
+        pb_data: std::ptr::null_mut(),
+    };
+    unsafe {
+        let ok = CryptUnprotectData(
+            &in_blob,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        );
+        if ok != 0 && !out_blob.pb_data.is_null() && out_blob.cb_data > 0 {
+            let slice = std::slice::from_raw_parts(out_blob.pb_data, out_blob.cb_data as usize);
+            let plain = String::from_utf8_lossy(slice).to_string();
+            LocalFree(out_blob.pb_data as *mut std::ffi::c_void);
+            return plain;
+        }
+    }
+    String::new()
+}
+
 fn d_true() -> bool {
     true
 }
@@ -269,7 +403,15 @@ impl StudioSettings {
     pub fn load() -> Self {
         let p = Self::config_file();
         if let Ok(raw) = fs::read_to_string(&p) {
-            if let Ok(cfg) = serde_json::from_str::<StudioSettings>(&raw) {
+            if let Ok(mut cfg) = serde_json::from_str::<StudioSettings>(&raw) {
+                let needs_migration = !cfg.ai.api_key.trim().is_empty()
+                    && !cfg.ai.api_key.trim().starts_with("dpapi:");
+                if cfg.ai.api_key.trim().starts_with("dpapi:") {
+                    cfg.ai.api_key = dpapi_decrypt_string(&cfg.ai.api_key);
+                }
+                if needs_migration {
+                    cfg.save();
+                }
                 return cfg;
             }
         }
@@ -277,9 +419,22 @@ impl StudioSettings {
     }
 
     pub fn save(&self) {
-        if let Ok(raw) = serde_json::to_string_pretty(self) {
+        let mut to_disk = self.clone();
+        if !to_disk.ai.api_key.trim().is_empty() {
+            to_disk.ai.api_key = dpapi_encrypt_string(&to_disk.ai.api_key);
+        }
+        if let Ok(raw) = serde_json::to_string_pretty(&to_disk) {
             let _ = fs::write(Self::config_file(), raw);
         }
+    }
+
+    /// Devuelve una copia segura para enviar a la UI con `ai.api_key` cifrada con DPAPI.
+    pub fn for_ui_response(&self) -> Self {
+        let mut copy = self.clone();
+        if !copy.ai.api_key.trim().is_empty() {
+            copy.ai.api_key = dpapi_encrypt_string(&copy.ai.api_key);
+        }
+        copy
     }
 
     pub fn normalize_path_key(p: &str) -> String {

@@ -2,12 +2,12 @@
   <img src="ui/valkyrie_logo.png" alt="Valkyrie-PC Logo" width="140" />
   <h1>🛡️ Valkyrie-PC</h1>
   <p><strong>Suite universal todo-en-uno de optimización, telemetría, privacidad y diagnóstico para Windows 10/11 (x64)</strong></p>
-  <p>Construida con <strong>Rust + Win32 API + WebView2</strong> en un binario ultrarrápido de ~2.7 MB sin dependencias externas.</p>
+  <p>Construida con <strong>Rust + Win32 API + WebView2</strong> en un binario ultrarrápido (~3.4 MB), <strong>0% Python</strong>, blindaje de seguridad <strong>Anti-Todo</strong> (token CSRF 256-bit, CSP estricta, cifrado DPAPI, validación SHA-256 en Auto-Updater) e <strong>i18n dinámico 100% (ES / EN / PT)</strong>.</p>
 </div>
 
 ---
 
-## ✨ Características Principales (v9.1.0 Pro)
+## ✨ Características Principales (v10.0.0 Pro)
 
 | Icono | Módulo | Capacidades |
 | :---: |---|---|
@@ -25,7 +25,7 @@
 | <img src="ui/icons/lab.svg" width="28" /> | **Tweaks, Bench & Puertos** | Tweaks gaming 100% reversibles, benchmark CPU/Disco/LAN con exportación HTML y auditor de puertos TCP abiertos. |
 | <img src="ui/icons/deep.svg" width="28" /> | **Limpieza Profunda & Reparación** | Caché de navegadores (cookies/contraseñas intactas), desinstalador de bloatware AppX, **Treemap visual**, carpetas vacías/accesos rotos, backup universal, reparador Windows Update/Store y limpiador seguro de registro con respaldo `.reg`. |
 | <img src="ui/icons/shield.svg" width="28" /> | **Red, Privacidad & Seguridad** | **Speedtest integrado**, tráfico por app, monitor de cámara/micrófono/portapapeles, escudo de privacidad Windows (6 switches reversibles), **SHA-256 + VirusTotal**, editor visual de `hosts` y auditor USB/PnP. |
-| <img src="ui/icons/tools.svg" width="28" /> | **Herramientas Pro & Diagnóstico** | **Control remoto móvil por WiFi con PIN**, editor visual de variables `PATH`, analizador de pantallazos azules (`Minidump` + Event Log), **Puntos de Restauración de Windows**, **Ficha Técnica de Hardware** completa y **Gestor de Energía/Hibernación** (Fast Startup + Plan Máximo Rendimiento). |
+| <img src="ui/icons/tools.svg" width="28" /> | **Herramientas Pro & Diagnóstico** | **Control remoto móvil por WiFi (PIN 6 dígitos + bloqueo anti fuerza bruta + sesión TTL 30m)**, editor visual de variables `PATH` con filtro de rutas rotas/duplicadas, analizador de pantallazos azules (`Minidump` + Event Log), **Puntos de Restauración de Windows**, **Ficha Técnica de Hardware (VRAM 64-bit real)** y **Gestor de Energía/Hibernación** (Fast Startup + Plan Máximo Rendimiento). |
 
 ---
 
@@ -33,8 +33,8 @@
 
 Descarga la última versión desde **[Releases](https://github.com/A-Graterol/Valkyrie-PC/releases/latest)**:
 
-- **Instalador Windows x64 (`.exe`):** `Valkyrie-PC-Setup-v9.1.0.exe` (instalación guiada ES/EN/PT con accesos directos, auto-actualizador 1-clic y desinstalador).
-- **Versión Portable (`.zip`):** `Valkyrie-PC-v9.1-Portable.zip` (o ejecuta `valkyrie_studio.exe` solo: toda la interfaz modular y los 15 iconos están embebidos en un único binario).
+- **Instalador Windows x64 (`.exe`):** `Valkyrie-PC-Setup-v10.0.0.exe` (instalación guiada ES/EN/PT con accesos directos, auto-actualizador 1-clic con verificación SHA-256 y desinstalador).
+- **Versión Portable (`.zip`):** `Valkyrie-PC-v10.0-Portable.zip` (o ejecuta `valkyrie_studio.exe` solo: toda la interfaz modular de 15 islas y los 15 iconos están embebidos en un único binario, 0% Python).
 
 ---
 

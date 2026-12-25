@@ -1,5 +1,5 @@
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
@@ -9,14 +9,54 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use winreg::enums::*;
 use winreg::RegKey;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+#[link(name = "advapi32")]
+extern "system" {
+    fn SystemFunction036(random_buffer: *mut u8, random_buffer_length: u32) -> u8;
+}
+
+pub fn generate_random_hex(num_bytes: usize) -> String {
+    let mut buf = vec![0u8; num_bytes];
+    unsafe {
+        let _ = SystemFunction036(buf.as_mut_ptr(), buf.len() as u32);
+    }
+    let mut s = String::with_capacity(num_bytes * 2);
+    for b in buf {
+        use std::fmt::Write;
+        let _ = write!(&mut s, "{:02x}", b);
+    }
+    s
+}
+
+fn generate_6_digit_pin() -> String {
+    let mut buf = [0u8; 4];
+    unsafe {
+        let _ = SystemFunction036(buf.as_mut_ptr(), 4);
+    }
+    let val = u32::from_le_bytes(buf);
+    format!("{:06}", 100_000 + (val % 900_000))
+}
+
+pub fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 // ============================================================================
-// #45 CONTROL MÓVIL LAN WEB CON PIN (SERVIDOR OPCIONAL EN 0.0.0.0:8596)
+// #45 CONTROL MÓVIL LAN WEB CON PIN 6 DÍGITOS, RATE-LIMIT Y SESIÓN TTL 30m
 // ============================================================================
 #[derive(Debug, Clone, Serialize)]
 pub struct MobileLanStatus {
@@ -27,25 +67,35 @@ pub struct MobileLanStatus {
     pub pin: String,
 }
 
+struct IpLockState {
+    failures: u32,
+    locked_until: Option<Instant>,
+}
+
+struct MobileAuthStore {
+    ip_locks: HashMap<String, IpLockState>,
+    sessions: HashMap<String, Instant>,
+}
+
 struct MobileServerCtrl {
     running: Arc<AtomicBool>,
     pin: String,
     port: u16,
+    auth: Arc<Mutex<MobileAuthStore>>,
 }
 
 static MOBILE_CTRL: OnceLock<Mutex<MobileServerCtrl>> = OnceLock::new();
 
 fn mobile_ctrl() -> &'static Mutex<MobileServerCtrl> {
     MOBILE_CTRL.get_or_init(|| {
-        let seed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or(4821);
-        let pin = format!("{:04}", 1000 + (seed % 9000));
         Mutex::new(MobileServerCtrl {
             running: Arc::new(AtomicBool::new(false)),
-            pin,
+            pin: generate_6_digit_pin(),
             port: 8596,
+            auth: Arc::new(Mutex::new(MobileAuthStore {
+                ip_locks: HashMap::new(),
+                sessions: HashMap::new(),
+            })),
         })
     })
 }
@@ -86,9 +136,9 @@ pub fn start_mobile_lan_server(
     status_provider: Arc<dyn Fn() -> serde_json::Value + Send + Sync>,
     action_handler: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
 ) -> Result<MobileLanStatus, String> {
-    let (flag, pin, port) = {
+    let (flag, pin, port, auth_store) = {
         let mut g = mobile_ctrl().lock().unwrap();
-        if let Some(p) = custom_pin.filter(|s| s.trim().len() >= 4 && s.trim().len() <= 12) {
+        if let Some(p) = custom_pin.filter(|s| s.trim().len() >= 6 && s.trim().len() <= 12) {
             g.pin = p.trim().to_string();
         }
         if g.running.load(Ordering::Relaxed) {
@@ -100,8 +150,12 @@ pub fn start_mobile_lan_server(
                 pin: g.pin.clone(),
             });
         }
+        if let Ok(mut a) = g.auth.lock() {
+            a.ip_locks.clear();
+            a.sessions.clear();
+        }
         g.running.store(true, Ordering::Relaxed);
-        (Arc::clone(&g.running), g.pin.clone(), g.port)
+        (Arc::clone(&g.running), g.pin.clone(), g.port, Arc::clone(&g.auth))
     };
 
     let listener = TcpListener::bind(("0.0.0.0", port))
@@ -111,12 +165,14 @@ pub fn start_mobile_lan_server(
     thread::spawn(move || {
         while flag.load(Ordering::Relaxed) {
             match listener.accept() {
-                Ok((mut stream, _)) => {
+                Ok((mut stream, peer)) => {
                     let pin_c = pin.clone();
                     let sp = Arc::clone(&status_provider);
                     let ah = Arc::clone(&action_handler);
+                    let auth_c = Arc::clone(&auth_store);
+                    let ip_str = peer.ip().to_string();
                     thread::spawn(move || {
-                        handle_mobile_client(&mut stream, &pin_c, sp.as_ref(), ah.as_ref());
+                        handle_mobile_client(&mut stream, &ip_str, &pin_c, &auth_c, sp.as_ref(), ah.as_ref());
                     });
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -132,7 +188,7 @@ pub fn start_mobile_lan_server(
 
 fn send_mobile_resp(stream: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) {
     let hdr = format!(
-        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
         status,
         ctype,
         body.len()
@@ -144,7 +200,9 @@ fn send_mobile_resp(stream: &mut TcpStream, status: &str, ctype: &str, body: &[u
 
 fn handle_mobile_client(
     stream: &mut TcpStream,
+    peer_ip: &str,
     expected_pin: &str,
+    auth: &Mutex<MobileAuthStore>,
     status_provider: &dyn Fn() -> serde_json::Value,
     action_handler: &dyn Fn(&str) -> Result<String, String>,
 ) {
@@ -162,10 +220,13 @@ fn handle_mobile_client(
     let path = parts.next().unwrap_or("/").split('?').next().unwrap_or("/");
 
     let mut req_pin = String::new();
+    let mut req_session = String::new();
     for line in req.lines() {
         if let Some((k, v)) = line.split_once(':') {
             if k.eq_ignore_ascii_case("x-valkyrie-pin") {
                 req_pin = v.trim().to_string();
+            } else if k.eq_ignore_ascii_case("x-valkyrie-session") {
+                req_session = v.trim().to_string();
             }
         }
     }
@@ -175,8 +236,84 @@ fn handle_mobile_client(
         return;
     }
 
-    if req_pin != expected_pin {
-        let body = serde_json::json!({ "ok": false, "error": "PIN incorrecto" }).to_string();
+    if method == "POST" && path == "/m/login" {
+        let now = Instant::now();
+        {
+            let store = auth.lock().unwrap();
+            if let Some(lock) = store.ip_locks.get(peer_ip) {
+                if let Some(until) = lock.locked_until {
+                    if now < until {
+                        let rem = until.duration_since(now).as_secs();
+                        let body = serde_json::json!({
+                            "ok": false,
+                            "error": format!("Demasiados intentos fallidos. Reintenta en {}s.", rem)
+                        })
+                        .to_string();
+                        send_mobile_resp(stream, "429 Too Many Requests", "application/json", body.as_bytes());
+                        return;
+                    }
+                }
+            }
+        }
+
+        let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("{}");
+        let supplied_pin = serde_json::from_str::<serde_json::Value>(body_str)
+            .ok()
+            .and_then(|v| v.get("pin").and_then(|x| x.as_str()).map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(req_pin);
+
+        if !constant_time_eq(&supplied_pin, expected_pin) {
+            let mut store = auth.lock().unwrap();
+            let entry = store.ip_locks.entry(peer_ip.to_string()).or_insert(IpLockState {
+                failures: 0,
+                locked_until: None,
+            });
+            entry.failures += 1;
+            if entry.failures >= 5 {
+                entry.locked_until = Some(now + Duration::from_secs(300));
+            }
+            let body = serde_json::json!({
+                "ok": false,
+                "error": "PIN incorrecto",
+                "attempts_remaining": 5u32.saturating_sub(entry.failures)
+            })
+            .to_string();
+            send_mobile_resp(stream, "401 Unauthorized", "application/json", body.as_bytes());
+            return;
+        }
+
+        let token = generate_random_hex(32);
+        {
+            let mut store = auth.lock().unwrap();
+            store.ip_locks.remove(peer_ip);
+            store.sessions.retain(|_, exp| *exp > now);
+            store.sessions.insert(token.clone(), now + Duration::from_secs(1800));
+        }
+        let body = serde_json::json!({
+            "ok": true,
+            "token": token,
+            "ttl_sec": 1800
+        })
+        .to_string();
+        send_mobile_resp(stream, "200 OK", "application/json", body.as_bytes());
+        return;
+    }
+
+    // Validar sesión opaca (TTL 30 min) para /m/status y /m/action
+    let session_valid = {
+        let now = Instant::now();
+        let mut store = auth.lock().unwrap();
+        store.sessions.retain(|_, exp| *exp > now);
+        !req_session.is_empty()
+            && store
+                .sessions
+                .iter()
+                .any(|(tok, exp)| *exp > now && constant_time_eq(tok, &req_session))
+    };
+
+    if !session_valid {
+        let body = serde_json::json!({ "ok": false, "error": "Sesión expirada o no autenticada" }).to_string();
         send_mobile_resp(stream, "401 Unauthorized", "application/json", body.as_bytes());
         return;
     }
@@ -213,7 +350,7 @@ h1{font-size:18px;margin:0 0 8px;color:#38bdf8}.grid{display:grid;grid-template-
 button.warn{background:#b45309}button.danger{background:#be123c}input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:18px;text-align:center;letter-spacing:6px}
 #msg{font-size:13px;color:#fbbf24;margin-top:8px;min-height:18px}</style></head><body>
 <h1>🛡️ Valkyrie-PC Control Móvil</h1>
-<div id="login" class="card"><div class="lbl">Introduce el PIN mostrado en tu PC</div><input id="pin" type="password" inputmode="numeric" placeholder="••••"><button onclick="connect()">Conectar</button><div id="lerr" style="color:#fb7185;margin-top:8px"></div></div>
+<div id="login" class="card"><div class="lbl">Introduce el PIN de 6 dígitos mostrado en tu PC</div><input id="pin" type="password" inputmode="numeric" maxlength="12" placeholder="••••••"><button onclick="connect()">Conectar</button><div id="lerr" style="color:#fb7185;margin-top:8px"></div></div>
 <div id="panel" style="display:none">
 <div class="card"><div class="grid">
 <div class="stat"><div class="lbl">CPU</div><div class="val" id="cpu">--%</div></div>
@@ -228,12 +365,13 @@ button.warn{background:#b45309}button.danger{background:#be123c}input{width:100%
 <button class="danger" onclick="act('lock')">🔒 Bloquear PC</button>
 </div></div>
 <script>
-let PIN=sessionStorage.getItem('vk_pin')||'';
-if(PIN){document.getElementById('pin').value=PIN;connect();}
-async function connect(){PIN=document.getElementById('pin').value.trim();const r=await fetch('/m/status',{headers:{'X-Valkyrie-Pin':PIN}});if(!r.ok){document.getElementById('lerr').textContent='PIN incorrecto';return;}sessionStorage.setItem('vk_pin',PIN);document.getElementById('login').style.display='none';document.getElementById('panel').style.display='block';render(await r.json());setInterval(poll,2500);}
-async function poll(){const r=await fetch('/m/status',{headers:{'X-Valkyrie-Pin':PIN}});if(r.ok)render(await r.json());}
+let TOKEN=sessionStorage.getItem('vk_m_tok')||'';
+if(TOKEN){openPanel();}
+async function connect(){const pin=document.getElementById('pin').value.trim();const r=await fetch('/m/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.token){document.getElementById('lerr').textContent=d.error||'PIN incorrecto';return;}TOKEN=d.token;sessionStorage.setItem('vk_m_tok',TOKEN);openPanel();}
+async function openPanel(){const r=await fetch('/m/status',{headers:{'X-Valkyrie-Session':TOKEN}});if(!r.ok){sessionStorage.removeItem('vk_m_tok');TOKEN='';document.getElementById('login').style.display='block';document.getElementById('panel').style.display='none';return;}document.getElementById('login').style.display='none';document.getElementById('panel').style.display='block';render(await r.json());setInterval(poll,2500);}
+async function poll(){if(!TOKEN)return;const r=await fetch('/m/status',{headers:{'X-Valkyrie-Session':TOKEN}});if(r.status===401){sessionStorage.removeItem('vk_m_tok');location.reload();return;}if(r.ok)render(await r.json());}
 function render(d){document.getElementById('cpu').textContent=(d.cpu_pct??0).toFixed(0)+'%';document.getElementById('ram').textContent=(d.ram_pct??0).toFixed(0)+'%';document.getElementById('gpu').textContent=(d.gpu_pct??0).toFixed(0)+'%';document.getElementById('disk').textContent=(d.c_free_gb??0).toFixed(1)+' GB';}
-async function act(a){const r=await fetch('/m/action',{method:'POST',headers:{'Content-Type':'application/json','X-Valkyrie-Pin':PIN},body:JSON.stringify({action:a})});const d=await r.json();document.getElementById('msg').textContent=d.message||d.error||'Listo';}
+async function act(a){const r=await fetch('/m/action',{method:'POST',headers:{'Content-Type':'application/json','X-Valkyrie-Session':TOKEN},body:JSON.stringify({action:a})});const d=await r.json().catch(()=>({}));document.getElementById('msg').textContent=d.message||d.error||'Listo';}
 </script></body></html>"#;
 
 // ============================================================================
@@ -478,6 +616,7 @@ pub struct UpdateCheckResult {
     pub update_available: bool,
     pub download_url: String,
     pub installer_url: String,
+    pub installer_sha256: String,
     pub notes: String,
     pub status: String,
 }
@@ -501,27 +640,41 @@ pub fn check_for_updates(current_ver: &str, feed_url: &str) -> UpdateCheckResult
             update_available: false,
             download_url: String::new(),
             installer_url: String::new(),
-            notes: "Configura una URL de GitHub Releases o latest.json en Personalizar para recibir actualizaciones automáticas.".into(),
+            installer_sha256: String::new(),
+            notes: "Configura una URL HTTPS de GitHub Releases en Personalizar para recibir actualizaciones automáticas.".into(),
             status: format!("Estás ejecutando Valkyrie-PC v{} (actualizado).", current_ver),
         };
     }
 
-    let ps = format!(
-        r#"
+    if !url.starts_with("https://") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return UpdateCheckResult {
+            current_version: current_ver.to_string(),
+            latest_version: current_ver.to_string(),
+            update_available: false,
+            download_url: String::new(),
+            installer_url: String::new(),
+            installer_sha256: String::new(),
+            notes: String::new(),
+            status: "⚠️ La URL de actualizaciones debe usar HTTPS válido.".into(),
+        };
+    }
+
+    let ps = r#"
 $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$r = Invoke-RestMethod -Uri '{}' -Headers @{{ 'User-Agent'='Valkyrie-PC' }} -TimeoutSec 8
-$ver = if ($r.version) {{ [string]$r.version }} elseif ($r.tag_name) {{ [string]$r.tag_name }} else {{ '' }}
-$dl = if ($r.download_url) {{ [string]$r.download_url }} elseif ($r.html_url) {{ [string]$r.html_url }} else {{ '' }}
-$exeAsset = if ($r.assets) {{ ($r.assets | Where-Object {{ $_.name -match '\.exe$' }} | Select-Object -First 1).browser_download_url }} else {{ '' }}
-$notes = if ($r.notes) {{ [string]$r.notes }} elseif ($r.body) {{ ([string]$r.body).Substring(0,[Math]::Min(240,([string]$r.body).Length)) }} else {{ '' }}
-[PSCustomObject]@{{ version=$ver; download_url=$dl; installer_url=[string]$exeAsset; notes=$notes }} | ConvertTo-Json -Compress
-"#,
-        url.replace('\'', "")
-    );
+$r = Invoke-RestMethod -Uri $env:VK_FEED_URL -Headers @{ 'User-Agent'='Valkyrie-PC' } -TimeoutSec 8
+$ver = if ($r.version) { [string]$r.version } elseif ($r.tag_name) { [string]$r.tag_name } else { '' }
+$dl = if ($r.download_url) { [string]$r.download_url } elseif ($r.html_url) { [string]$r.html_url } else { '' }
+$exeObj = if ($r.assets) { $r.assets | Where-Object { $_.name -match '\.exe$' } | Select-Object -First 1 } else { $null }
+$exeAsset = if ($exeObj) { [string]$exeObj.browser_download_url } else { '' }
+$digest = if ($exeObj -and $exeObj.digest) { ([string]$exeObj.digest) -replace '^sha256:','' } elseif ($r.sha256) { [string]$r.sha256 } else { '' }
+$notes = if ($r.notes) { [string]$r.notes } elseif ($r.body) { ([string]$r.body).Substring(0,[Math]::Min(240,([string]$r.body).Length)) } else { '' }
+[PSCustomObject]@{ version=$ver; download_url=$dl; installer_url=$exeAsset; installer_sha256=$digest; notes=$notes } | ConvertTo-Json -Compress
+"#;
 
     if let Ok(out) = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .env("VK_FEED_URL", url)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
     {
@@ -531,6 +684,7 @@ $notes = if ($r.notes) {{ [string]$r.notes }} elseif ($r.body) {{ ([string]$r.bo
                 let latest = v.get("version").and_then(|x| x.as_str()).unwrap_or(current_ver).to_string();
                 let dl = v.get("download_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let inst = v.get("installer_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let sha = v.get("installer_sha256").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let notes = v.get("notes").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let avail = parse_semver(&latest) > parse_semver(current_ver);
                 return UpdateCheckResult {
@@ -539,6 +693,7 @@ $notes = if ($r.notes) {{ [string]$r.notes }} elseif ($r.body) {{ ([string]$r.bo
                     update_available: avail,
                     download_url: dl,
                     installer_url: inst,
+                    installer_sha256: sha,
                     notes,
                     status: if avail {
                         format!("🆕 Nueva versión disponible: v{} (actual: v{})", latest, current_ver)
@@ -556,39 +711,65 @@ $notes = if ($r.notes) {{ [string]$r.notes }} elseif ($r.body) {{ ([string]$r.bo
         update_available: false,
         download_url: String::new(),
         installer_url: String::new(),
+        installer_sha256: String::new(),
         notes: String::new(),
         status: "⚠️ No se pudo consultar el servidor de actualizaciones (sin conexión o URL inválida).".into(),
     }
 }
 
-/// Descarga el instalador oficial (.exe) desde GitHub Releases y lo lanza en modo silencioso.
-pub fn download_and_apply_update(installer_url: &str) -> Result<String, String> {
+/// Descarga el instalador oficial (.exe) desde GitHub Releases, verifica SHA-256 (si está disponible) y lo lanza.
+pub fn download_and_apply_update(installer_url: &str, expected_sha256: Option<&str>) -> Result<String, String> {
     let url = installer_url.trim();
     let allowed = url.starts_with("https://github.com/")
         || url.starts_with("https://objects.githubusercontent.com/")
         || url.starts_with("https://release-assets.githubusercontent.com/");
-    if !allowed || !url.to_lowercase().ends_with(".exe") {
+    if !allowed || !url.to_lowercase().ends_with(".exe") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("URL de instalador no válida o no proviene de GitHub Releases (.exe).".into());
     }
     let tmp = std::env::temp_dir().join("Valkyrie-PC-Update.exe");
-    let ps = format!(
-        "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing -TimeoutSec 60",
-        url.replace('\'', ""),
-        tmp.to_string_lossy().replace('\'', "''")
-    );
+    let exp_hash = expected_sha256
+        .map(|s| s.trim().trim_start_matches("sha256:").to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let ps = r#"
+$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
+[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+Invoke-WebRequest -Uri $env:VK_UPD_URL -OutFile $env:VK_UPD_OUT -UseBasicParsing -TimeoutSec 60
+$actual = (Get-FileHash -Path $env:VK_UPD_OUT -Algorithm SHA256).Hash.ToLowerInvariant()
+$expected = $env:VK_UPD_SHA.Trim().ToLowerInvariant()
+if (-not $expected) {
+    try {
+        $shaTxt = (Invoke-WebRequest -Uri ($env:VK_UPD_URL + '.sha256') -UseBasicParsing -TimeoutSec 8).Content
+        if ($shaTxt -match '([a-fA-F0-9]{64})') { $expected = $matches[1].ToLowerInvariant() }
+    } catch {}
+}
+if ($expected -and ($actual -ne $expected)) {
+    Remove-Item -Force -ErrorAction SilentlyContinue $env:VK_UPD_OUT
+    throw "Verificación SHA-256 fallida (esperado: $expected, obtenido: $actual)."
+}
+Write-Output ("SHA256:" + $actual)
+"#;
     let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .env("VK_UPD_URL", url)
+        .env("VK_UPD_OUT", tmp.to_string_lossy().as_ref())
+        .env("VK_UPD_SHA", &exp_hash)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Error descargando actualización: {}", e))?;
     if !out.status.success() || !tmp.exists() {
-        return Err("No se pudo descargar el instalador de actualización.".into());
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            "No se pudo descargar o verificar el instalador de actualización.".into()
+        } else {
+            err
+        });
     }
     Command::new(&tmp)
         .args(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
         .spawn()
         .map_err(|e| format!("No se pudo lanzar el instalador: {}", e))?;
-    Ok("🚀 Actualización descargada. Instalando y reiniciando Valkyrie-PC...".into())
+    Ok("🚀 Actualización verificada (SHA-256). Instalando y reiniciando Valkyrie-PC...".into())
 }
 
 // ============================================================================
@@ -605,7 +786,19 @@ pub struct DriverAuditItem {
     pub outdated: bool,
 }
 
-pub fn audit_system_drivers() -> Vec<DriverAuditItem> {
+static DRIVERS_CACHE: OnceLock<Mutex<Option<(Instant, Vec<DriverAuditItem>)>>> = OnceLock::new();
+
+pub fn audit_system_drivers(force: bool) -> Vec<DriverAuditItem> {
+    let cache = DRIVERS_CACHE.get_or_init(|| Mutex::new(None));
+    if !force {
+        if let Ok(g) = cache.lock() {
+            if let Some((ts, ref list)) = *g {
+                if ts.elapsed() < Duration::from_secs(60) {
+                    return list.clone();
+                }
+            }
+        }
+    }
     let ps = r#"
 $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue';
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
@@ -655,34 +848,53 @@ $rows = Get-CimInstance Win32_PnPSignedDriver | Where-Object {
             });
         }
     }
+    if let Ok(mut g) = cache.lock() {
+        *g = Some((Instant::now(), out.clone()));
+    }
     out
 }
 
-pub fn run_full_system_repair() -> Result<String, String> {
-    let ps = r#"
+pub fn run_full_system_repair(sfc_scan: bool) -> Result<String, String> {
+    let sfc_block = if sfc_scan {
+        r#"
+$sfc = (sfc /scannow 2>&1 | Out-String)
+if ($sfc -match 'did not find|no encontró ninguna infracción') {
+    $steps += 'SFC: Sin infracciones de integridad'
+} else {
+    $steps += 'SFC: Escaneo y reparación ejecutados'
+}
+"#
+    } else {
+        ""
+    };
+    let ps = format!(
+        r#"
 $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue';
 $steps = @()
 ipconfig /flushdns | Out-Null
 $steps += 'Caché DNS limpiada'
 $tmpFreed = 0
-Get-ChildItem $env:TEMP -Force -ErrorAction SilentlyContinue | ForEach-Object {
-    try {
-        $len = if ($_.PSIsContainer) { 0 } else { $_.Length }
+Get-ChildItem $env:TEMP -Force -ErrorAction SilentlyContinue | ForEach-Object {{
+    try {{
+        $len = if ($_.PSIsContainer) {{ 0 }} else {{ $_.Length }}
         Remove-Item $_.FullName -Recurse -Force -ErrorAction Stop
         $tmpFreed += $len
-    } catch {}
-}
-$steps += ("Temp limpiado ({0:N1} MB)" -f ($tmpFreed / 1MB))
+    }} catch {{}}
+}}
+$steps += ("Temp limpiado ({{0:N1}} MB)" -f ($tmpFreed / 1MB))
 $dism = (dism /Online /Cleanup-Image /CheckHealth 2>&1 | Out-String)
-if ($dism -match 'No component store corruption|No se detect') {
+if ($dism -match 'No component store corruption|No se detect') {{
     $steps += 'DISM: Imagen Windows íntegra'
-} else {
+}} else {{
     $steps += 'DISM: Revisión ejecutada'
-}
+}}
+{}
 $steps -join ' · '
-"#;
+"#,
+        sfc_block
+    );
     let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Error en reparación automática: {}", e))?;

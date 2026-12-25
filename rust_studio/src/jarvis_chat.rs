@@ -72,15 +72,31 @@ PREGUNTA DEL USUARIO: {}\n\nRESPUESTA:",
     (fallback, "VALKYRIE Motor Forense Local".into())
 }
 
-fn run_ps_with_stdin(script: &str, stdin_text: &str) -> Option<String> {
-    let mut child = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+fn is_valid_http_url(url: &str) -> bool {
+    let u = url.trim();
+    (u.starts_with("https://") || u.starts_with("http://"))
+        && !u.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+fn is_safe_model_name(model: &str) -> bool {
+    let m = model.trim();
+    !m.is_empty()
+        && m.len() <= 128
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '/'))
+}
+
+fn run_ps_with_stdin(script: &str, stdin_text: &str, envs: &[(&str, &str)]) -> Option<String> {
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .ok()?;
+        .creation_flags(CREATE_NO_WINDOW);
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let mut child = cmd.spawn().ok()?;
     if let Some(mut stdin) = child.stdin.take() {
         use std::io::Write;
         let _ = stdin.write_all(stdin_text.as_bytes());
@@ -94,64 +110,69 @@ fn run_ps_with_stdin(script: &str, stdin_text: &str) -> Option<String> {
 }
 
 fn call_gemini_api(prompt: &str, api_key: &str, model: &str) -> Option<String> {
-    let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-        model.replace('\'', ""),
-        api_key.replace('\'', "")
-    );
-    let ps = format!(
-        r#"
+    if !is_safe_model_name(model) || api_key.trim().is_empty() {
+        return None;
+    }
+    let ps = r#"
 $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
 $p = [Console]::In.ReadToEnd()
-$body = @{{ contents = @(@{{ parts = @(@{{ text = $p }}) }}) }} | ConvertTo-Json -Depth 6
-$res = Invoke-RestMethod -Method Post -Uri '{}' -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
+$uri = "https://generativelanguage.googleapis.com/v1beta/models/$($env:VK_AI_MODEL):generateContent?key=$($env:VK_AI_KEY)"
+$body = @{ contents = @(@{ parts = @(@{ text = $p }) }) } | ConvertTo-Json -Depth 6
+$res = Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
 $res.candidates[0].content.parts[0].text
-"#,
-        url
-    );
-    run_ps_with_stdin(&ps, prompt)
+"#;
+    run_ps_with_stdin(ps, prompt, &[("VK_AI_KEY", api_key.trim()), ("VK_AI_MODEL", model.trim())])
 }
 
 fn call_openai_compatible(prompt: &str, api_key: &str, endpoint: &str, model: &str) -> Option<String> {
-    let ps = format!(
-        r#"
+    if !is_valid_http_url(endpoint) || !is_safe_model_name(model) || api_key.trim().is_empty() {
+        return None;
+    }
+    let ps = r#"
 $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
 $p = [Console]::In.ReadToEnd()
-$hdr = @{{ Authorization = 'Bearer {}' }}
-$body = @{{ model = '{}'; messages = @(@{{ role = 'user'; content = $p }}); max_tokens = 320; temperature = 0.3 }} | ConvertTo-Json -Depth 5
-$res = Invoke-RestMethod -Method Post -Uri '{}' -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
+$hdr = @{ Authorization = "Bearer $($env:VK_AI_KEY)" }
+$body = @{ model = $env:VK_AI_MODEL; messages = @(@{ role = 'user'; content = $p }); max_tokens = 320; temperature = 0.3 } | ConvertTo-Json -Depth 5
+$res = Invoke-RestMethod -Method Post -Uri $env:VK_AI_ENDPOINT -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
 $res.choices[0].message.content
-"#,
-        api_key.replace('\'', ""),
-        model.replace('\'', ""),
-        endpoint.replace('\'', "")
-    );
-    run_ps_with_stdin(&ps, prompt)
+"#;
+    run_ps_with_stdin(
+        ps,
+        prompt,
+        &[
+            ("VK_AI_KEY", api_key.trim()),
+            ("VK_AI_MODEL", model.trim()),
+            ("VK_AI_ENDPOINT", endpoint.trim()),
+        ],
+    )
 }
 
 fn call_ollama_http(prompt: &str, base_url: &str, preferred_model: &str) -> Option<(String, String)> {
-    let ps = format!(
-        r#"
+    let clean_base = base_url.trim().trim_end_matches('/');
+    if !is_valid_http_url(clean_base) {
+        return None;
+    }
+    let ps = r#"
 $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
 $p = [Console]::In.ReadToEnd()
-$tags = Invoke-RestMethod -Uri '{}/api/tags' -TimeoutSec 2
-$models = @($tags.models | Where-Object {{ $_.name -notmatch 'embed' }} | ForEach-Object {{ $_.name }})
-if ($models.Count -eq 0) {{ exit 1 }}
-$pref = '{}'
-$chosen = if ($pref -and ($models -contains $pref)) {{ $pref }} else {{ $models[0] }}
-$body = @{{ model = $chosen; prompt = $p; stream = $false; options = @{{ num_predict = 260; temperature = 0.3 }} }} | ConvertTo-Json -Depth 4
-$res = Invoke-RestMethod -Method Post -Uri '{}/api/generate' -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
+$tags = Invoke-RestMethod -Uri "$($env:VK_OLLAMA_URL)/api/tags" -TimeoutSec 3
+$models = @($tags.models | Where-Object { $_.name -notmatch 'embed' } | ForEach-Object { $_.name })
+if ($models.Count -eq 0) { exit 1 }
+$pref = $env:VK_AI_MODEL
+$chosen = if ($pref -and ($models -contains $pref)) { $pref } else { $models[0] }
+$body = @{ model = $chosen; prompt = $p; stream = $false; options = @{ num_predict = 260; temperature = 0.3 } } | ConvertTo-Json -Depth 4
+$res = Invoke-RestMethod -Method Post -Uri "$($env:VK_OLLAMA_URL)/api/generate" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
 Write-Output ("MODEL:" + $chosen)
 Write-Output $res.response
-"#,
-        base_url.replace('\'', ""),
-        preferred_model.replace('\'', ""),
-        base_url.replace('\'', "")
-    );
-    let raw = run_ps_with_stdin(&ps, prompt)?;
+"#;
+    let raw = run_ps_with_stdin(
+        ps,
+        prompt,
+        &[("VK_OLLAMA_URL", clean_base), ("VK_AI_MODEL", preferred_model.trim())],
+    )?;
     let mut lines = raw.lines();
     let first = lines.next()?;
     if !first.starts_with("MODEL:") {
@@ -160,6 +181,56 @@ Write-Output $res.response
     let model = first.trim_start_matches("MODEL:").to_string();
     let ans: String = lines.collect::<Vec<_>>().join("\n").trim().to_string();
     if ans.is_empty() { None } else { Some((ans, model)) }
+}
+
+/// Prueba la conexión al proveedor de IA configurado sin modificar ajustes.
+pub fn test_ai_connection(ai: &AiConfig) -> Result<String, String> {
+    let prov = ai.provider.trim().to_lowercase();
+    let key = ai.api_key.trim();
+    let ping = "Responde únicamente con la palabra OK.";
+
+    if (prov == "gemini" || (prov == "auto" && !key.is_empty() && key.starts_with("AIza")))
+        && !key.is_empty()
+    {
+        let model = if ai.model.trim().is_empty() { "gemini-2.5-flash" } else { ai.model.trim() };
+        return match call_gemini_api(ping, key, model) {
+            Some(ans) => Ok(format!("✅ Gemini IA ({}) conectado: {}", model, ans.chars().take(60).collect::<String>())),
+            None => Err(format!("No se pudo conectar con Gemini IA ({}). Verifica API Key y modelo.", model)),
+        };
+    }
+
+    if (prov == "openai" || (prov == "auto" && !key.is_empty() && !key.starts_with("AIza")))
+        && !key.is_empty()
+    {
+        let endpoint = if ai.endpoint.trim().is_empty() || ai.endpoint.contains("11434") {
+            "https://api.openai.com/v1/chat/completions"
+        } else {
+            ai.endpoint.trim()
+        };
+        let model = if ai.model.trim().is_empty() || ai.model.starts_with("gemini") {
+            "gpt-4o-mini"
+        } else {
+            ai.model.trim()
+        };
+        return match call_openai_compatible(ping, key, endpoint, model) {
+            Some(ans) => Ok(format!("✅ IA Cloud ({}) conectado: {}", model, ans.chars().take(60).collect::<String>())),
+            None => Err(format!("No se pudo conectar con {} ({}). Verifica endpoint y API Key.", endpoint, model)),
+        };
+    }
+
+    if prov == "ollama" || prov == "auto" {
+        let ep = if ai.endpoint.trim().is_empty() {
+            "http://127.0.0.1:11434"
+        } else {
+            ai.endpoint.trim().trim_end_matches('/')
+        };
+        return match call_ollama_http(ping, ep, ai.model.trim()) {
+            Some((ans, m)) => Ok(format!("✅ Ollama Local ({}) conectado: {}", m, ans.chars().take(60).collect::<String>())),
+            None => Err(format!("No se detectó Ollama activo en {}. (Fallback offline disponible)", ep)),
+        };
+    }
+
+    Ok("✅ Modo Forense Local Offline activo (no requiere API Key ni conexión a Internet).".into())
 }
 
 fn build_local_forensic_answer(q: &str, ctx: &str) -> String {

@@ -1675,3 +1675,37 @@ svg.spark { cursor: crosshair; }
   font-size: 11px;
   color: var(--text-muted);
 }
+
+/* v10.0 Accessibility, Sortable Headers, Utility & 1280x720 Responsive */
+.mb-8 { margin-bottom: 8px; }
+.th-sort { cursor: pointer; user-select: none; }
+.th-sort:hover { color: var(--accent); }
+.chat-code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.16);
+}
+.table-card { overflow-x: auto; }
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1320px) {
+  .app-shell { grid-template-columns: 214px 1fr; }
+  .grid-4 { grid-template-columns: repeat(2, 1fr); }
+  .grid-3 { grid-template-columns: repeat(2, 1fr); }
+  .settings-grid { grid-template-columns: repeat(2, 1fr); }
+  .topbar { gap: 8px; padding: 0 12px; }
+  .hud-pill { padding: 4px 8px; font-size: 11px; }
+}
+@media (max-width: 980px) {
+  .grid-2 { grid-template-columns: 1fr; }
+  .settings-grid { grid-template-columns: 1fr; }
+}

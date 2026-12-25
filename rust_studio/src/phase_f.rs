@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
+use std::str::FromStr;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use winreg::enums::*;
@@ -42,6 +44,7 @@ pub struct DnsServerResult {
     pub secondary: String,
     pub tag: String,
     pub avg_ms: Option<f64>,
+    pub jitter_ms: Option<f64>,
     pub reachable: bool,
 }
 
@@ -53,10 +56,10 @@ pub struct DnsBenchmarkReport {
     pub servers: Vec<DnsServerResult>,
 }
 
-fn measure_dns_latency_ms(ip: &str) -> Option<f64> {
-    // Intento 1: ping.exe (2 paquetes, timeout 900ms, compatible con cualquier idioma de Windows)
+fn measure_dns_latency_ms(ip: &str) -> (Option<f64>, Option<f64>) {
+    // Intento 1: ping.exe (3 paquetes para calcular latencia promedio + jitter)
     if let Ok(out) = Command::new("ping.exe")
-        .args(["-n", "2", "-w", "900", ip])
+        .args(["-n", "3", "-w", "900", ip])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
     {
@@ -85,7 +88,13 @@ fn measure_dns_latency_ms(ip: &str) -> Option<f64> {
         }
         if !samples.is_empty() {
             let avg = samples.iter().sum::<f64>() / samples.len() as f64;
-            return Some((avg * 10.0).round() / 10.0);
+            let jitter = if samples.len() >= 2 {
+                let diffs: f64 = samples.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
+                Some(((diffs / (samples.len() - 1) as f64) * 10.0).round() / 10.0)
+            } else {
+                Some(0.0)
+            };
+            return (Some((avg * 10.0).round() / 10.0), jitter);
         }
     }
 
@@ -94,11 +103,11 @@ fn measure_dns_latency_ms(ip: &str) -> Option<f64> {
         let start = Instant::now();
         if TcpStream::connect_timeout(&addr, Duration::from_millis(900)).is_ok() {
             let ms = start.elapsed().as_secs_f64() * 1000.0;
-            return Some((ms * 10.0).round() / 10.0);
+            return (Some((ms * 10.0).round() / 10.0), Some(0.0));
         }
     }
 
-    None
+    (None, None)
 }
 
 #[derive(Deserialize)]
@@ -154,7 +163,7 @@ pub fn benchmark_dns_servers() -> DnsBenchmarkReport {
             let secondary_s = secondary.to_string();
             let tag_s = tag.to_string();
             thread::spawn(move || {
-                let avg_ms = measure_dns_latency_ms(&primary_s);
+                let (avg_ms, jitter_ms) = measure_dns_latency_ms(&primary_s);
                 DnsServerResult {
                     preset: preset_s,
                     name: name_s,
@@ -163,6 +172,7 @@ pub fn benchmark_dns_servers() -> DnsBenchmarkReport {
                     tag: tag_s,
                     reachable: avg_ms.is_some(),
                     avg_ms,
+                    jitter_ms,
                 }
             })
         })
@@ -198,27 +208,60 @@ pub fn benchmark_dns_servers() -> DnsBenchmarkReport {
     }
 }
 
-pub fn set_system_dns(preset: &str) -> Result<String, String> {
+fn validate_custom_ipv4(ip: &str) -> Result<String, String> {
+    let parsed = Ipv4Addr::from_str(ip.trim())
+        .map_err(|_| format!("Dirección IPv4 no válida: '{}'", ip.trim()))?;
+    if parsed.is_unspecified() || parsed.is_broadcast() || parsed.is_multicast() {
+        return Err(format!("Dirección IPv4 no permitida para DNS: {}", parsed));
+    }
+    Ok(parsed.to_string())
+}
+
+pub fn set_system_dns(
+    preset: &str,
+    custom_primary: Option<&str>,
+    custom_secondary: Option<&str>,
+) -> Result<String, String> {
     let key = preset.trim().to_ascii_lowercase();
-    let (label, addrs): (&str, Option<(&str, &str)>) = match key.as_str() {
-        "cloudflare" => ("Cloudflare (1.1.1.1 / 1.0.0.1)", Some(("1.1.1.1", "1.0.0.1"))),
-        "google" => ("Google Public DNS (8.8.8.8 / 8.8.4.4)", Some(("8.8.8.8", "8.8.4.4"))),
-        "quad9" => ("Quad9 Security (9.9.9.9 / 149.112.112.112)", Some(("9.9.9.9", "149.112.112.112"))),
-        "adguard" => ("AdGuard DNS (94.140.14.14 / 94.140.15.15)", Some(("94.140.14.14", "94.140.15.15"))),
-        "opendns" => ("OpenDNS Home (208.67.222.222 / 208.67.220.220)", Some(("208.67.222.222", "208.67.220.220"))),
-        "auto" | "dhcp" => ("Automático (DHCP del Router)", None),
+    let (label, addrs): (String, Option<(String, Option<String>)>) = match key.as_str() {
+        "cloudflare" => ("Cloudflare (1.1.1.1 / 1.0.0.1)".into(), Some(("1.1.1.1".into(), Some("1.0.0.1".into())))),
+        "google" => ("Google Public DNS (8.8.8.8 / 8.8.4.4)".into(), Some(("8.8.8.8".into(), Some("8.8.4.4".into())))),
+        "quad9" => ("Quad9 Security (9.9.9.9 / 149.112.112.112)".into(), Some(("9.9.9.9".into(), Some("149.112.112.112".into())))),
+        "adguard" => ("AdGuard DNS (94.140.14.14 / 94.140.15.15)".into(), Some(("94.140.14.14".into(), Some("94.140.15.15".into())))),
+        "opendns" => ("OpenDNS Home (208.67.222.222 / 208.67.220.220)".into(), Some(("208.67.222.222".into(), Some("208.67.220.220".into())))),
+        "auto" | "dhcp" => ("Automático (DHCP del Router)".into(), None),
+        "custom" => {
+            let p_raw = custom_primary.unwrap_or("").trim();
+            if p_raw.is_empty() {
+                return Err("Indica al menos una IP DNS primaria válida (ej: 1.1.1.1).".into());
+            }
+            let p = validate_custom_ipv4(p_raw)?;
+            let s = match custom_secondary.map(|x| x.trim()).filter(|x| !x.is_empty()) {
+                Some(sec) => Some(validate_custom_ipv4(sec)?),
+                None => None,
+            };
+            let lbl = match &s {
+                Some(sec) => format!("Personalizado ({} / {})", p, sec),
+                None => format!("Personalizado ({})", p),
+            };
+            (lbl, Some((p, s)))
+        }
         _ => {
             return Err(
-                "Preset DNS no válido. Opciones: cloudflare, google, quad9, adguard, opendns o auto."
+                "Preset DNS no válido. Opciones: cloudflare, google, quad9, adguard, opendns, custom o auto."
                     .into(),
             )
         }
     };
 
     let apply_cmd = match addrs {
-        Some((p, s)) => format!(
+        Some((p, Some(s))) => format!(
             "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses @('{}','{}') -ErrorAction Stop",
             p, s
+        ),
+        Some((p, None)) => format!(
+            "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses @('{}') -ErrorAction Stop",
+            p
         ),
         None => "Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses -ErrorAction Stop".into(),
     };
@@ -254,7 +297,20 @@ pub struct RestorePointItem {
     pub restore_type: String,
 }
 
-pub fn list_restore_points() -> Vec<RestorePointItem> {
+static RESTORE_CACHE: OnceLock<Mutex<Option<(Instant, Vec<RestorePointItem>)>>> = OnceLock::new();
+
+pub fn list_restore_points(force: bool) -> Vec<RestorePointItem> {
+    let cache = RESTORE_CACHE.get_or_init(|| Mutex::new(None));
+    if !force {
+        if let Ok(g) = cache.lock() {
+            if let Some((ts, ref list)) = *g {
+                if ts.elapsed() < Duration::from_secs(60) {
+                    return list.clone();
+                }
+            }
+        }
+    }
+
     let ps = r#"
 $ErrorActionPreference='SilentlyContinue'
 $pts = @(Get-ComputerRestorePoint | Sort-Object SequenceNumber -Descending | Select-Object -First 25)
@@ -278,18 +334,23 @@ $out = foreach ($p in $pts) {
 if ($out) { @($out) | ConvertTo-Json -Compress } else { '[]' }
 "#;
 
-    let raw = match run_ps(ps) {
-        Ok(s) if !s.is_empty() => s,
-        _ => return Vec::new(),
+    let result = match run_ps(ps) {
+        Ok(s) if !s.is_empty() => {
+            if let Ok(list) = serde_json::from_str::<Vec<RestorePointItem>>(&s) {
+                list
+            } else if let Ok(single) = serde_json::from_str::<RestorePointItem>(&s) {
+                vec![single]
+            } else {
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
     };
 
-    if let Ok(list) = serde_json::from_str::<Vec<RestorePointItem>>(&raw) {
-        return list;
+    if let Ok(mut g) = cache.lock() {
+        *g = Some((Instant::now(), result.clone()));
     }
-    if let Ok(single) = serde_json::from_str::<RestorePointItem>(&raw) {
-        return vec![single];
-    }
-    Vec::new()
+    result
 }
 
 pub fn create_restore_point(description: &str) -> Result<String, String> {
@@ -316,6 +377,11 @@ Write-Output 'OK'
     );
 
     run_ps(&ps)?;
+    if let Some(cache) = RESTORE_CACHE.get() {
+        if let Ok(mut g) = cache.lock() {
+            *g = None;
+        }
+    }
     Ok(format!(
         "Punto de restauración creado correctamente: '{}'.",
         safe_desc
@@ -415,13 +481,29 @@ $ramMods = @(foreach ($m in $ramRaw) {
     }
 })
 
+$vramMap = @{}
+Get-ChildItem 'HKLM:\SYSTEM\ControlSet001\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+        $props = Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue
+        $qw = $props.'HardwareInformation.qwMemorySize'
+        if ($qw -and ([uint64]$qw -gt 0)) {
+            $desc = if ($props.DriverDesc) { ([string]$props.DriverDesc).Trim().ToLowerInvariant() } else { '' }
+            if ($desc -and (-not $vramMap.ContainsKey($desc) -or [uint64]$qw -gt $vramMap[$desc])) {
+                $vramMap[$desc] = [uint64]$qw
+            }
+        }
+    } catch {}
+}
+
 $gpus = @(foreach ($g in @(Get-CimInstance Win32_VideoController)) {
     $res = if ($g.CurrentHorizontalResolution -and $g.CurrentVerticalResolution) {
         "$($g.CurrentHorizontalResolution)x$($g.CurrentVerticalResolution) @ $($g.CurrentRefreshRate)Hz"
     } else { 'N/A' }
+    $gKey = ([string]$g.Name).Trim().ToLowerInvariant()
+    $vramBytes = if ($vramMap.ContainsKey($gKey)) { [double]$vramMap[$gKey] } else { [double]$g.AdapterRAM }
     [PSCustomObject]@{
         name = [string]$g.Name
-        vram_gb = [math]::Round(([double]$g.AdapterRAM) / 1GB, 1)
+        vram_gb = [math]::Round($vramBytes / 1GB, 1)
         driver_version = if ($g.DriverVersion) { [string]$g.DriverVersion } else { 'N/A' }
         resolution = $res
     }

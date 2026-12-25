@@ -747,9 +747,14 @@ struct ChatReq {
 }
 
 fn send_http_response(mut stream: TcpStream, status: u16, content_type: &str, body: &[u8]) {
-    let status_txt = if status == 200 { "OK" } else { "Bad Request" };
+    let status_txt = match status {
+        200 => "OK",
+        403 => "Forbidden",
+        429 => "Too Many Requests",
+        _ => "Bad Request",
+    };
     let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self';\r\nConnection: close\r\n\r\n",
         status, status_txt, content_type, body.len()
     );
     let _ = stream.write_all(header.as_bytes());
@@ -757,12 +762,22 @@ fn send_http_response(mut stream: TcpStream, status: u16, content_type: &str, bo
     let _ = stream.flush();
 }
 
-fn send_json(stream: TcpStream, val: serde_json::Value) {
+fn send_json_status(stream: TcpStream, status: u16, val: serde_json::Value) {
     let bytes = serde_json::to_vec(&val).unwrap_or_else(|_| b"{}".to_vec());
-    send_http_response(stream, 200, "application/json; charset=utf-8", &bytes);
+    send_http_response(stream, status, "application/json; charset=utf-8", &bytes);
 }
 
-fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: EventLoopProxy<UserEvent>) {
+fn send_json(stream: TcpStream, val: serde_json::Value) {
+    send_json_status(stream, 200, val);
+}
+
+fn handle_client(
+    mut stream: TcpStream,
+    state: Arc<Mutex<EngineState>>,
+    proxy: EventLoopProxy<UserEvent>,
+    session_token: Arc<String>,
+    server_port: u16,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut buf = [0u8; 65536];
     let mut total_read = 0usize;
@@ -811,18 +826,70 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
     let (path, query) = full_target.split_once('?').unwrap_or((full_target, ""));
     let body_slice = if total_read > hend { &buf[hend..total_read] } else { &[] };
 
+    let mut req_host = String::new();
+    let mut req_origin = String::new();
+    let mut req_token = String::new();
+    for line in hdr_str.lines().skip(1) {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.eq_ignore_ascii_case("host") {
+                req_host = v.trim().to_ascii_lowercase();
+            } else if k.eq_ignore_ascii_case("origin") {
+                req_origin = v.trim().to_ascii_lowercase();
+            } else if k.eq_ignore_ascii_case("x-valkyrie-token") {
+                req_token = v.trim().to_string();
+            }
+        }
+    }
+
+    let allowed_h1 = format!("127.0.0.1:{}", server_port);
+    let allowed_h2 = format!("localhost:{}", server_port);
+    if !req_host.is_empty() && req_host != allowed_h1 && req_host != allowed_h2 {
+        send_json_status(stream, 403, json!({ "ok": false, "error": "Host no permitido" }));
+        return;
+    }
+
+    if !req_origin.is_empty() && req_origin != "null" {
+        let allowed_o1 = format!("http://127.0.0.1:{}", server_port);
+        let allowed_o2 = format!("http://localhost:{}", server_port);
+        if req_origin != allowed_o1 && req_origin != allowed_o2 {
+            send_json_status(stream, 403, json!({ "ok": false, "error": "Origin no permitido" }));
+            return;
+        }
+    }
+
     if method == "OPTIONS" {
         send_http_response(stream, 200, "text/plain", b"OK");
         return;
     }
 
+    if method == "POST" && path.starts_with("/api/") {
+        if !phase_e::constant_time_eq(&req_token, session_token.as_str()) {
+            send_json_status(
+                stream,
+                403,
+                json!({ "ok": false, "error": "Token de sesión inválido o ausente (X-Valkyrie-Token)" }),
+            );
+            return;
+        }
+    }
+
     if method == "GET" && (path == "/" || path == "/app") {
         let ui_file = StudioSettings::ui_dir().join("index.html");
-        if let Ok(bytes) = std::fs::read(&ui_file) {
-            send_http_response(stream, 200, "text/html; charset=utf-8", &bytes);
+        let raw_html = if let Ok(bytes) = std::fs::read(&ui_file) {
+            String::from_utf8_lossy(&bytes).into_owned()
         } else {
-            send_http_response(stream, 200, "text/html; charset=utf-8", embedded_ui::INDEX_HTML);
-        }
+            String::from_utf8_lossy(embedded_ui::INDEX_HTML).into_owned()
+        };
+        let meta_tag = format!(
+            "<meta name=\"vk-token\" content=\"{}\" /></head>",
+            session_token.as_str()
+        );
+        let injected = if raw_html.contains("</head>") {
+            raw_html.replacen("</head>", &meta_tag, 1)
+        } else {
+            format!("<meta name=\"vk-token\" content=\"{}\" />{}", session_token.as_str(), raw_html)
+        };
+        send_http_response(stream, 200, "text/html; charset=utf-8", injected.as_bytes());
         return;
     }
 
@@ -1038,6 +1105,33 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
             send_json(stream, json!({ "ok": true, "message": msg }));
         }
 
+        ("POST", "/api/chat/test") => {
+            let mut ai_cfg = state.lock().unwrap().settings.ai.clone();
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(body_slice) {
+                if let Some(p) = v.get("provider").and_then(|x| x.as_str()) {
+                    ai_cfg.provider = p.to_string();
+                }
+                if let Some(k) = v.get("api_key").and_then(|x| x.as_str()) {
+                    let k_trim = k.trim();
+                    if k_trim.starts_with("dpapi:") {
+                        ai_cfg.api_key = profiles::dpapi_decrypt_string(k_trim);
+                    } else if !k_trim.is_empty() {
+                        ai_cfg.api_key = k_trim.to_string();
+                    }
+                }
+                if let Some(ep) = v.get("endpoint").and_then(|x| x.as_str()) {
+                    ai_cfg.endpoint = ep.to_string();
+                }
+                if let Some(m) = v.get("model").and_then(|x| x.as_str()) {
+                    ai_cfg.model = m.to_string();
+                }
+            }
+            match jarvis_chat::test_ai_connection(&ai_cfg) {
+                Ok(msg) => send_json(stream, json!({ "ok": true, "message": msg })),
+                Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
+            }
+        }
+
         ("POST", "/api/chat") => {
             if let Ok(req) = serde_json::from_slice::<ChatReq>(body_slice) {
                 let (ctx_str, ai_cfg) = {
@@ -1243,15 +1337,19 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         }
 
         ("GET", "/api/settings") => {
-            let cfg = state.lock().unwrap().settings.clone();
+            let cfg = state.lock().unwrap().settings.for_ui_response();
             send_json(stream, json!({ "ok": true, "settings": cfg }));
         }
 
         ("POST", "/api/settings") => {
-            if let Ok(new_cfg) = serde_json::from_slice::<StudioSettings>(body_slice) {
+            if let Ok(mut new_cfg) = serde_json::from_slice::<StudioSettings>(body_slice) {
+                if new_cfg.ai.api_key.trim().starts_with("dpapi:") {
+                    new_cfg.ai.api_key = profiles::dpapi_decrypt_string(&new_cfg.ai.api_key);
+                }
                 new_cfg.save();
-                state.lock().unwrap().settings = new_cfg.clone();
-                send_json(stream, json!({ "ok": true, "settings": new_cfg }));
+                let ui_cfg = new_cfg.for_ui_response();
+                state.lock().unwrap().settings = new_cfg;
+                send_json(stream, json!({ "ok": true, "settings": ui_cfg }));
             } else {
                 send_json(stream, json!({ "ok": false, "error": "Configuración inválida" }));
             }
@@ -1629,7 +1727,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
 
         ("GET", "/api/app/version") => {
             let feed = state.lock().unwrap().settings.update_feed_url.clone();
-            let upd = phase_e::check_for_updates("9.1.0-Pro", &feed);
+            let upd = phase_e::check_for_updates("10.0.0-Pro", &feed);
             send_json(stream, json!({
                 "ok": true,
                 "current_version": upd.current_version,
@@ -1637,6 +1735,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
                 "update_available": upd.update_available,
                 "download_url": upd.download_url,
                 "installer_url": upd.installer_url,
+                "installer_sha256": upd.installer_sha256,
                 "notes": upd.notes,
                 "channel": "Release",
                 "status": upd.status
@@ -1646,7 +1745,8 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         ("POST", "/api/app/apply-update") => {
             let v = serde_json::from_slice::<serde_json::Value>(body_slice).unwrap_or(json!({}));
             let inst_url = v.get("installer_url").and_then(|x| x.as_str()).unwrap_or("");
-            match phase_e::download_and_apply_update(inst_url) {
+            let exp_sha = v.get("installer_sha256").and_then(|x| x.as_str());
+            match phase_e::download_and_apply_update(inst_url, exp_sha) {
                 Ok(msg) => {
                     send_json(stream, json!({ "ok": true, "message": msg }));
                     let _ = proxy.send_event(UserEvent::ForceQuit);
@@ -2003,20 +2103,25 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         }
 
         ("GET", "/api/system/drivers") => {
-            let list = phase_e::audit_system_drivers();
+            let force = query.contains("force=1");
+            let list = phase_e::audit_system_drivers(force);
             let outdated = list.iter().filter(|d| d.outdated).count();
             send_json(stream, json!({ "ok": true, "total": list.len(), "outdated": outdated, "drivers": list }));
         }
 
         ("POST", "/api/repair/full-auto") => {
-            match phase_e::run_full_system_repair() {
+            let sfc_scan = serde_json::from_slice::<serde_json::Value>(body_slice)
+                .ok()
+                .and_then(|v| v.get("sfc_scan").and_then(|x| x.as_bool()))
+                .unwrap_or(false);
+            match phase_e::run_full_system_repair(sfc_scan) {
                 Ok(msg) => send_json(stream, json!({ "ok": true, "message": format!("🛠️ {}", msg) })),
                 Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
             }
         }
 
         // =====================================================================
-        // FASE F (v9.1): DNS BENCHMARK, RESTORE POINTS, HARDWARE SPECS & POWER
+        // FASE F (v9.1 / v10.0): DNS BENCHMARK, RESTORE POINTS, SPECS & POWER
         // =====================================================================
         ("GET", "/api/dns/benchmark") => {
             let rep = phase_f::benchmark_dns_servers();
@@ -2030,18 +2135,19 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         }
 
         ("POST", "/api/dns/set") => {
-            let preset = serde_json::from_slice::<serde_json::Value>(body_slice)
-                .ok()
-                .and_then(|v| v.get("preset").and_then(|x| x.as_str()).map(|s| s.to_string()))
-                .unwrap_or_default();
-            match phase_f::set_system_dns(&preset) {
+            let v = serde_json::from_slice::<serde_json::Value>(body_slice).unwrap_or(json!({}));
+            let preset = v.get("preset").and_then(|x| x.as_str()).unwrap_or("");
+            let primary = v.get("primary").and_then(|x| x.as_str());
+            let secondary = v.get("secondary").and_then(|x| x.as_str());
+            match phase_f::set_system_dns(preset, primary, secondary) {
                 Ok(msg) => send_json(stream, json!({ "ok": true, "message": msg })),
                 Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
             }
         }
 
         ("GET", "/api/restore/list") => {
-            send_json(stream, json!({ "ok": true, "points": phase_f::list_restore_points() }));
+            let force = query.contains("force=1");
+            send_json(stream, json!({ "ok": true, "points": phase_f::list_restore_points(force) }));
         }
 
         ("POST", "/api/restore/create") => {
@@ -2053,7 +2159,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
                 Ok(msg) => send_json(stream, json!({
                     "ok": true,
                     "message": msg,
-                    "points": phase_f::list_restore_points()
+                    "points": phase_f::list_restore_points(true)
                 })),
                 Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
             }
@@ -2249,11 +2355,14 @@ fn start_rust_server(state: Arc<Mutex<EngineState>>, proxy: EventLoopProxy<UserE
     });
 
     // Hilo 6: Servidor HTTP multihilo
+    let session_token = Arc::new(phase_e::generate_random_hex(32));
+    let server_port = port;
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let st_clone = Arc::clone(&state);
             let px_clone = proxy.clone();
-            thread::spawn(move || handle_client(stream, st_clone, px_clone));
+            let tok_clone = Arc::clone(&session_token);
+            thread::spawn(move || handle_client(stream, st_clone, px_clone, tok_clone, server_port));
         }
     });
 

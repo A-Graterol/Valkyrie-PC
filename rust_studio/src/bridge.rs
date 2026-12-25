@@ -2,10 +2,27 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::os::windows::process::CommandExt;
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
 use winreg::enums::*;
 use winreg::RegKey;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+#[derive(Debug, Clone)]
+struct StaticGpuInventory {
+    rx_name: String,
+    rx_hz: u32,
+    rx_res: String,
+    igpu_name: String,
+    igpu_status: String,
+    igpu_enabled: bool,
+}
+
+static GPU_INVENTORY_CACHE: OnceLock<Mutex<Option<StaticGpuInventory>>> = OnceLock::new();
+
+fn gpu_cache() -> &'static Mutex<Option<StaticGpuInventory>> {
+    GPU_INVENTORY_CACHE.get_or_init(|| Mutex::new(None))
+}
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct GpuHardwareSnapshot {
@@ -22,30 +39,79 @@ pub struct GpuHardwareSnapshot {
 }
 
 #[derive(Deserialize)]
-struct PsGpuProbe {
+struct PsGpuStatic {
     rx_name: Option<String>,
-    rx_3d: Option<f32>,
-    rx_vram_mb: Option<f32>,
     rx_hz: Option<u32>,
     rx_res: Option<String>,
     igpu_name: Option<String>,
     igpu_status: Option<String>,
     igpu_enabled: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct PsGpuDynamic {
+    rx_3d: Option<f32>,
+    rx_vram_mb: Option<f32>,
     igpu_3d: Option<f32>,
 }
 
-pub fn probe_dual_amd_gpus() -> GpuHardwareSnapshot {
+fn get_or_probe_static_gpu() -> StaticGpuInventory {
+    if let Ok(guard) = gpu_cache().lock() {
+        if let Some(ref inv) = *guard {
+            return inv.clone();
+        }
+    }
     let ps = r#"
 $ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue';
 $vc = Get-CimInstance Win32_VideoController
 $rx = $vc | Where-Object { $_.Name -match 'RX|570|580' } | Select-Object -First 1
 $ig = $vc | Where-Object { $_.Name -notmatch 'RX|570|580' -and $_.Name -match 'Radeon|AMD' } | Select-Object -First 1
 $pnpIg = Get-PnpDevice -Class Display -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -notmatch 'RX|570|580' -and $_.FriendlyName -match 'Radeon|AMD' } | Select-Object -First 1
+[PSCustomObject]@{
+    rx_name = if ($rx) { [string]$rx.Name } else { 'Radeon RX 570 Series' }
+    rx_hz = if ($rx.CurrentRefreshRate) { [uint32]$rx.CurrentRefreshRate } else { 144 }
+    rx_res = if ($rx.CurrentHorizontalResolution) { "$($rx.CurrentHorizontalResolution)x$($rx.CurrentVerticalResolution)" } else { '1920x1080' }
+    igpu_name = if ($pnpIg) { [string]$pnpIg.FriendlyName } elseif ($ig) { [string]$ig.Name } else { 'AMD Radeon(TM) Graphics (No detectada / Apagada en BIOS)' }
+    igpu_status = if ($pnpIg) { [string]$pnpIg.Status } else { 'Apagada en BIOS' }
+    igpu_enabled = if ($pnpIg) { $pnpIg.Status -eq 'OK' } else { $false }
+} | ConvertTo-Json -Compress
+"#;
+    let mut inv = StaticGpuInventory {
+        rx_name: "Radeon RX 570 Series".into(),
+        rx_hz: 144,
+        rx_res: "1920x1080".into(),
+        igpu_name: "AMD Radeon(TM) Graphics".into(),
+        igpu_status: "OK".into(),
+        igpu_enabled: true,
+    };
+    if let Ok(out) = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        let raw = String::from_utf8_lossy(&out.stdout);
+        if let Ok(p) = serde_json::from_str::<PsGpuStatic>(raw.trim()) {
+            if let Some(n) = p.rx_name { inv.rx_name = n; }
+            inv.rx_hz = p.rx_hz.unwrap_or(144);
+            inv.rx_res = p.rx_res.unwrap_or_else(|| "1920x1080".into());
+            if let Some(ign) = p.igpu_name { inv.igpu_name = ign; }
+            if let Some(igs) = p.igpu_status { inv.igpu_status = igs; }
+            inv.igpu_enabled = p.igpu_enabled.unwrap_or(false);
+        }
+    }
+    if let Ok(mut guard) = gpu_cache().lock() {
+        *guard = Some(inv.clone());
+    }
+    inv
+}
 
+pub fn probe_dual_amd_gpus() -> GpuHardwareSnapshot {
+    let inv = get_or_probe_static_gpu();
+    let ps = r#"
+$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue';
 $mem = Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory -ErrorAction SilentlyContinue | Sort-Object DedicatedUsage -Descending
 $rxMem = if ($mem) { [math]::Round(($mem | Select-Object -First 1).DedicatedUsage / 1MB, 1) } else { 0 }
 $topLuid = if ($mem) { ($mem | Select-Object -First 1).Name } else { '' }
-
 $rx3d = 0; $ig3d = 0
 $samples = (Get-Counter '\GPU Engine(*engtype_3D)\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples
 foreach ($s in $samples) {
@@ -54,28 +120,21 @@ foreach ($s in $samples) {
         else { $ig3d += $s.CookedValue }
     }
 }
-
 [PSCustomObject]@{
-    rx_name = if ($rx) { [string]$rx.Name } else { 'Radeon RX 570 Series' }
     rx_3d = [math]::Min(100, [math]::Round($rx3d, 1))
     rx_vram_mb = $rxMem
-    rx_hz = if ($rx.CurrentRefreshRate) { [uint32]$rx.CurrentRefreshRate } else { 144 }
-    rx_res = if ($rx.CurrentHorizontalResolution) { "$($rx.CurrentHorizontalResolution)x$($rx.CurrentVerticalResolution)" } else { '1920x1080' }
-    igpu_name = if ($pnpIg) { [string]$pnpIg.FriendlyName } elseif ($ig) { [string]$ig.Name } else { 'AMD Radeon(TM) Graphics (No detectada / Apagada en BIOS)' }
-    igpu_status = if ($pnpIg) { [string]$pnpIg.Status } else { 'Apagada en BIOS' }
-    igpu_enabled = if ($pnpIg) { $pnpIg.Status -eq 'OK' } else { $false }
     igpu_3d = [math]::Min(100, [math]::Round($ig3d, 1))
 } | ConvertTo-Json -Compress
 "#;
 
     let mut snap = GpuHardwareSnapshot {
-        rx570_name: "Radeon RX 570 Series (8 GB)".into(),
+        rx570_name: format!("{} (8 GB)", inv.rx_name),
         rx570_vram_total_mb: 8192.0,
-        monitor_res_hz: "1920x1080 @ 144 Hz".into(),
-        is_144hz_ok: true,
-        igpu_name: "AMD Radeon(TM) Graphics".into(),
-        igpu_status: "OK".into(),
-        igpu_enabled_in_windows: true,
+        monitor_res_hz: format!("{} @ {} Hz", inv.rx_res, inv.rx_hz),
+        is_144hz_ok: inv.rx_hz >= 120,
+        igpu_name: inv.igpu_name,
+        igpu_status: inv.igpu_status,
+        igpu_enabled_in_windows: inv.igpu_enabled,
         ..Default::default()
     };
 
@@ -85,23 +144,9 @@ foreach ($s in $samples) {
         .output()
     {
         let raw = String::from_utf8_lossy(&out.stdout);
-        if let Ok(p) = serde_json::from_str::<PsGpuProbe>(raw.trim()) {
-            if let Some(n) = p.rx_name {
-                snap.rx570_name = format!("{} (8 GB)", n);
-            }
+        if let Ok(p) = serde_json::from_str::<PsGpuDynamic>(raw.trim()) {
             snap.rx570_load_3d_pct = p.rx_3d.unwrap_or(0.0);
             snap.rx570_vram_used_mb = p.rx_vram_mb.unwrap_or(0.0);
-            let hz = p.rx_hz.unwrap_or(144);
-            let res = p.rx_res.unwrap_or_else(|| "1920x1080".into());
-            snap.is_144hz_ok = hz >= 120;
-            snap.monitor_res_hz = format!("{} @ {} Hz", res, hz);
-            if let Some(ign) = p.igpu_name {
-                snap.igpu_name = ign;
-            }
-            if let Some(igs) = p.igpu_status {
-                snap.igpu_status = igs;
-            }
-            snap.igpu_enabled_in_windows = p.igpu_enabled.unwrap_or(false);
             snap.igpu_load_3d_pct = p.igpu_3d.unwrap_or(0.0);
         }
     }
@@ -122,6 +167,9 @@ pub fn set_igpu_windows_enabled(enable: bool) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
 
     if out.status.success() {
+        if let Ok(mut guard) = gpu_cache().lock() {
+            *guard = None;
+        }
         Ok(if enable {
             "Gráfica integrada AMD Radeon(TM) Graphics rehabilitada en Windows.".into()
         } else {
@@ -248,25 +296,34 @@ pub fn trigger_python_safe_heal() -> String {
     )
 }
 
-/// Envía diagnóstico forense actual al Telegram de Andrés a través del puente Python <-> JARVIS (192.168.101.50).
+/// Envía diagnóstico actual al servidor JARVIS LAN (192.168.101.50) usando HTTP nativo (0% Python).
 pub fn push_report_to_jarvis() -> String {
-    let py = r"P:\Analizador de pc\.venv\Scripts\python.exe";
-    let script = concat!(
-        "import sys; sys.path.insert(0, r'P:\\Analizador de pc'); ",
-        "from core.telemetry import TelemetryEngine; from core.jarvis_bridge import JarvisBridge; ",
-        "t = TelemetryEngine(); d = t.diagnose_why_slow_now(); b = JarvisBridge(); ",
-        "ok = b.push_alert_to_jarvis('Reporte desde VALKYRIE Rust Studio v3.0', b.format_why_slow_telegram(d), 'RUST_STUDIO'); ",
-        "print('OK' if ok else 'ERR')"
+    use sysinfo::System;
+    let mut sys = System::new();
+    sys.refresh_memory();
+    let ram_tot = sys.total_memory().max(1) as f64 / (1024.0 * 1024.0 * 1024.0);
+    let ram_used = sys.used_memory() as f64 / (1024.0 * 1024.0 * 1024.0);
+    let msg = format!(
+        "Valkyrie-PC v10.0 · RAM {:.1}/{:.1} GB ({:.0}%)",
+        ram_used,
+        ram_tot,
+        (ram_used / ram_tot) * 100.0
     );
-    if let Ok(out) = Command::new(py)
-        .args(["-c", script])
+    let ps = r#"
+$ErrorActionPreference='Stop'
+$body = @{ title = 'Reporte desde VALKYRIE-PC v10.0'; message = $env:VK_REPORT_MSG; source = 'VALKYRIE_RUST' } | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri 'http://192.168.101.50:8000/api/alert' -ContentType 'application/json' -Body $body -TimeoutSec 5 | Out-Null
+Write-Output 'OK'
+"#;
+    if let Ok(out) = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
+        .env("VK_REPORT_MSG", &msg)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
     {
-        let s = String::from_utf8_lossy(&out.stdout);
-        if s.contains("OK") {
-            return "Reporte forense enviado a tu Telegram vía JARVIS (192.168.101.50).".into();
+        if out.status.success() && String::from_utf8_lossy(&out.stdout).contains("OK") {
+            return "Reporte forense enviado a JARVIS (192.168.101.50) vía HTTP nativo.".into();
         }
     }
-    "No se pudo conectar con JARVIS en 192.168.101.50.".into()
+    "No se pudo conectar con JARVIS en 192.168.101.50 (verifica si el servicio está activo).".into()
 }
