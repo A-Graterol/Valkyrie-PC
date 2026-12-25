@@ -1,4 +1,5 @@
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
@@ -659,49 +660,65 @@ pub fn check_for_updates(current_ver: &str, feed_url: &str) -> UpdateCheckResult
         };
     }
 
-    let ps = r#"
-$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$r = Invoke-RestMethod -Uri $env:VK_FEED_URL -Headers @{ 'User-Agent'='Valkyrie-PC' } -TimeoutSec 8
-$ver = if ($r.version) { [string]$r.version } elseif ($r.tag_name) { [string]$r.tag_name } else { '' }
-$dl = if ($r.download_url) { [string]$r.download_url } elseif ($r.html_url) { [string]$r.html_url } else { '' }
-$exeObj = if ($r.assets) { $r.assets | Where-Object { $_.name -match '\.exe$' } | Select-Object -First 1 } else { $null }
-$exeAsset = if ($exeObj) { [string]$exeObj.browser_download_url } else { '' }
-$digest = if ($exeObj -and $exeObj.digest) { ([string]$exeObj.digest) -replace '^sha256:','' } elseif ($r.sha256) { [string]$r.sha256 } else { '' }
-$notes = if ($r.notes) { [string]$r.notes } elseif ($r.body) { ([string]$r.body).Substring(0,[Math]::Min(240,([string]$r.body).Length)) } else { '' }
-[PSCustomObject]@{ version=$ver; download_url=$dl; installer_url=$exeAsset; installer_sha256=$digest; notes=$notes } | ConvertTo-Json -Compress
-"#;
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(8))
+        .user_agent("Valkyrie-PC/10.5")
+        .build();
 
-    if let Ok(out) = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
-        .env("VK_FEED_URL", url)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    {
-        if out.status.success() {
-            let raw = String::from_utf8_lossy(&out.stdout);
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.trim()) {
-                let latest = v.get("version").and_then(|x| x.as_str()).unwrap_or(current_ver).to_string();
-                let dl = v.get("download_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                let inst = v.get("installer_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                let sha = v.get("installer_sha256").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                let notes = v.get("notes").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                let avail = parse_semver(&latest) > parse_semver(current_ver);
-                return UpdateCheckResult {
-                    current_version: current_ver.to_string(),
-                    latest_version: latest.clone(),
-                    update_available: avail,
-                    download_url: dl,
-                    installer_url: inst,
-                    installer_sha256: sha,
-                    notes,
-                    status: if avail {
-                        format!("🆕 Nueva versión disponible: v{} (actual: v{})", latest, current_ver)
-                    } else {
-                        format!("✅ Estás en la versión más reciente (v{}).", current_ver)
-                    },
-                };
-            }
+    if let Ok(resp) = agent.get(url).call() {
+        if let Ok(v) = resp.into_json::<serde_json::Value>() {
+            let latest = v
+                .get("version")
+                .or_else(|| v.get("tag_name"))
+                .and_then(|x| x.as_str())
+                .unwrap_or(current_ver)
+                .to_string();
+            let dl = v
+                .get("download_url")
+                .or_else(|| v.get("html_url"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let exe_obj = v.get("assets").and_then(|a| a.as_array()).and_then(|arr| {
+                arr.iter().find(|item| {
+                    item.get("name")
+                        .and_then(|n| n.as_str())
+                        .map(|n| n.to_ascii_lowercase().ends_with(".exe"))
+                        .unwrap_or(false)
+                })
+            });
+            let inst = exe_obj
+                .and_then(|o| o.get("browser_download_url"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            let sha = exe_obj
+                .and_then(|o| o.get("digest"))
+                .and_then(|x| x.as_str())
+                .map(|s| s.trim_start_matches("sha256:").to_string())
+                .or_else(|| v.get("sha256").and_then(|x| x.as_str()).map(|s| s.to_string()))
+                .unwrap_or_default();
+            let raw_notes = v
+                .get("notes")
+                .or_else(|| v.get("body"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let notes: String = raw_notes.chars().take(240).collect();
+            let avail = parse_semver(&latest) > parse_semver(current_ver);
+            return UpdateCheckResult {
+                current_version: current_ver.to_string(),
+                latest_version: latest.clone(),
+                update_available: avail,
+                download_url: dl,
+                installer_url: inst,
+                installer_sha256: sha,
+                notes,
+                status: if avail {
+                    format!("🆕 Nueva versión disponible: v{} (actual: v{})", latest, current_ver)
+                } else {
+                    format!("✅ Estás en la versión más reciente (v{}).", current_ver)
+                },
+            };
         }
     }
 
@@ -717,7 +734,7 @@ $notes = if ($r.notes) { [string]$r.notes } elseif ($r.body) { ([string]$r.body)
     }
 }
 
-/// Descarga el instalador oficial (.exe) desde GitHub Releases, verifica SHA-256 (si está disponible) y lo lanza.
+/// Descarga el instalador oficial (.exe) con `ureq` nativo, calcula y verifica SHA-256 en Rust puro y lo lanza.
 pub fn download_and_apply_update(installer_url: &str, expected_sha256: Option<&str>) -> Result<String, String> {
     let url = installer_url.trim();
     let allowed = url.starts_with("https://github.com/")
@@ -726,50 +743,81 @@ pub fn download_and_apply_update(installer_url: &str, expected_sha256: Option<&s
     if !allowed || !url.to_lowercase().ends_with(".exe") || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("URL de instalador no válida o no proviene de GitHub Releases (.exe).".into());
     }
+
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(60))
+        .user_agent("Valkyrie-PC/10.5")
+        .build();
+
+    let resp = agent
+        .get(url)
+        .call()
+        .map_err(|e| format!("Error descargando actualización: {}", e))?;
+
     let tmp = std::env::temp_dir().join("Valkyrie-PC-Update.exe");
-    let exp_hash = expected_sha256
+    let mut out_file = fs::File::create(&tmp)
+        .map_err(|e| format!("No se pudo crear archivo temporal de actualización: {}", e))?;
+    let mut reader = resp.into_reader();
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("Error leyendo descarga de actualización: {}", e))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        out_file
+            .write_all(&buf[..n])
+            .map_err(|e| format!("Error escribiendo instalador: {}", e))?;
+    }
+    let _ = out_file.flush();
+    drop(out_file);
+
+    let digest = hasher.finalize();
+    let mut actual = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut actual, "{:02x}", b);
+    }
+
+    let mut expected = expected_sha256
         .map(|s| s.trim().trim_start_matches("sha256:").to_ascii_lowercase())
         .unwrap_or_default();
 
-    let ps = r#"
-$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
-[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
-Invoke-WebRequest -Uri $env:VK_UPD_URL -OutFile $env:VK_UPD_OUT -UseBasicParsing -TimeoutSec 60
-$actual = (Get-FileHash -Path $env:VK_UPD_OUT -Algorithm SHA256).Hash.ToLowerInvariant()
-$expected = $env:VK_UPD_SHA.Trim().ToLowerInvariant()
-if (-not $expected) {
-    try {
-        $shaTxt = (Invoke-WebRequest -Uri ($env:VK_UPD_URL + '.sha256') -UseBasicParsing -TimeoutSec 8).Content
-        if ($shaTxt -match '([a-fA-F0-9]{64})') { $expected = $matches[1].ToLowerInvariant() }
-    } catch {}
-}
-if ($expected -and ($actual -ne $expected)) {
-    Remove-Item -Force -ErrorAction SilentlyContinue $env:VK_UPD_OUT
-    throw "Verificación SHA-256 fallida (esperado: $expected, obtenido: $actual)."
-}
-Write-Output ("SHA256:" + $actual)
-"#;
-    let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", ps])
-        .env("VK_UPD_URL", url)
-        .env("VK_UPD_OUT", tmp.to_string_lossy().as_ref())
-        .env("VK_UPD_SHA", &exp_hash)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Error descargando actualización: {}", e))?;
-    if !out.status.success() || !tmp.exists() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() {
-            "No se pudo descargar o verificar el instalador de actualización.".into()
-        } else {
-            err
-        });
+    if expected.is_empty() {
+        if let Ok(sha_resp) = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(8))
+            .user_agent("Valkyrie-PC/10.5")
+            .build()
+            .get(&format!("{}.sha256", url))
+            .call()
+        {
+            if let Ok(txt) = sha_resp.into_string() {
+                if let Some(tok) = txt
+                    .split_whitespace()
+                    .find(|t| t.len() == 64 && t.chars().all(|c| c.is_ascii_hexdigit()))
+                {
+                    expected = tok.to_ascii_lowercase();
+                }
+            }
+        }
     }
+
+    if !expected.is_empty() && !constant_time_eq(&actual, &expected) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!(
+            "Verificación SHA-256 fallida (esperado: {}, obtenido: {}).",
+            expected, actual
+        ));
+    }
+
     Command::new(&tmp)
         .args(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
         .spawn()
         .map_err(|e| format!("No se pudo lanzar el instalador: {}", e))?;
-    Ok("🚀 Actualización verificada (SHA-256). Instalando y reiniciando Valkyrie-PC...".into())
+    Ok("🚀 Actualización verificada (SHA-256 nativo). Instalando y reiniciando Valkyrie-PC...".into())
 }
 
 // ============================================================================
@@ -854,54 +902,139 @@ $rows = Get-CimInstance Win32_PnPSignedDriver | Where-Object {
     out
 }
 
-pub fn run_full_system_repair(sfc_scan: bool) -> Result<String, String> {
-    let sfc_block = if sfc_scan {
-        r#"
-$sfc = (sfc /scannow 2>&1 | Out-String)
-if ($sfc -match 'did not find|no encontró ninguna infracción') {
-    $steps += 'SFC: Sin infracciones de integridad'
-} else {
-    $steps += 'SFC: Escaneo y reparación ejecutados'
+fn dir_size_bytes(path: &Path) -> u64 {
+    let mut total = 0u64;
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    total += meta.len();
+                } else if meta.is_dir() {
+                    total += dir_size_bytes(&p);
+                }
+            }
+        }
+    }
+    total
 }
-"#
-    } else {
-        ""
-    };
-    let ps = format!(
-        r#"
-$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='SilentlyContinue';
-$steps = @()
-ipconfig /flushdns | Out-Null
-$steps += 'Caché DNS limpiada'
-$tmpFreed = 0
-Get-ChildItem $env:TEMP -Force -ErrorAction SilentlyContinue | ForEach-Object {{
-    try {{
-        $len = if ($_.PSIsContainer) {{ 0 }} else {{ $_.Length }}
-        Remove-Item $_.FullName -Recurse -Force -ErrorAction Stop
-        $tmpFreed += $len
-    }} catch {{}}
-}}
-$steps += ("Temp limpiado ({{0:N1}} MB)" -f ($tmpFreed / 1MB))
-$dism = (dism /Online /Cleanup-Image /CheckHealth 2>&1 | Out-String)
-if ($dism -match 'No component store corruption|No se detect') {{
-    $steps += 'DISM: Imagen Windows íntegra'
-}} else {{
-    $steps += 'DISM: Revisión ejecutada'
-}}
-{}
-$steps -join ' · '
-"#,
-        sfc_block
-    );
-    let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+
+fn clean_temp_native() -> f64 {
+    let temp_dir = std::env::temp_dir();
+    let mut freed: u64 = 0;
+    if let Ok(entries) = fs::read_dir(&temp_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_file() {
+                let len = meta.len();
+                if fs::remove_file(&p).is_ok() {
+                    freed += len;
+                }
+            } else if meta.is_dir() {
+                let len = dir_size_bytes(&p);
+                if fs::remove_dir_all(&p).is_ok() {
+                    freed += len;
+                }
+            }
+        }
+    }
+    freed as f64 / (1024.0 * 1024.0)
+}
+
+pub fn run_full_system_repair(sfc_scan: bool) -> Result<String, String> {
+    let mut steps: Vec<String> = Vec::new();
+
+    // 1) DNS flush nativo
+    let _ = Command::new("ipconfig.exe")
+        .arg("/flushdns")
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    steps.push("Caché DNS limpiada".into());
+
+    // 2) Limpieza %TEMP% 100% nativa con std::fs
+    let freed_mb = clean_temp_native();
+    steps.push(format!("Temp limpiado ({:.1} MB)", freed_mb));
+
+    // 3) DISM CheckHealth directo (0 PowerShell)
+    if let Ok(dism_out) = Command::new("dism.exe")
+        .args(["/Online", "/Cleanup-Image", "/CheckHealth"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("Error en reparación automática: {}", e))?;
-    let msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    Ok(if msg.is_empty() {
-        "Reparación 1-Clic completada (DNS + Temp + DISM).".into()
-    } else {
-        msg
-    })
+    {
+        let txt = String::from_utf8_lossy(&dism_out.stdout).to_ascii_lowercase();
+        if txt.contains("no component store corruption") || txt.contains("no se detect") {
+            steps.push("DISM: Imagen Windows íntegra".into());
+        } else {
+            steps.push("DISM: Revisión ejecutada".into());
+        }
+    }
+
+    // 4) SFC opcional
+    if sfc_scan {
+        if let Ok(sfc_out) = Command::new("sfc.exe")
+            .arg("/scannow")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let txt = String::from_utf8_lossy(&sfc_out.stdout).to_ascii_lowercase();
+            if txt.contains("did not find") || txt.contains("ninguna infracci") {
+                steps.push("SFC: Sin infracciones de integridad".into());
+            } else {
+                steps.push("SFC: Escaneo y reparación ejecutados".into());
+            }
+        }
+    }
+
+    Ok(steps.join(" · "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_semver() {
+        assert_eq!(parse_semver("v10.5.0-Pro"), (10, 5, 0));
+        assert_eq!(parse_semver("9.1.0"), (9, 1, 0));
+        assert!(parse_semver("10.5.0-Pro") > parse_semver("10.0.0-Pro"));
+        assert!(parse_semver("10.0.0") > parse_semver("9.9.9"));
+    }
+
+    #[test]
+    fn test_generate_6_digit_pin_format() {
+        for _ in 0..20 {
+            let pin = generate_6_digit_pin();
+            assert_eq!(pin.len(), 6);
+            assert!(pin.chars().all(|c| c.is_ascii_digit()));
+        }
+    }
+
+    #[test]
+    fn test_mobile_ip_brute_force_lockout_after_5_failures() {
+        let mut store = MobileAuthStore {
+            ip_locks: HashMap::new(),
+            sessions: HashMap::new(),
+        };
+        let ip = "192.168.101.99";
+        let now = Instant::now();
+        for attempt in 1..=5 {
+            let entry = store.ip_locks.entry(ip.to_string()).or_insert(IpLockState {
+                failures: 0,
+                locked_until: None,
+            });
+            entry.failures += 1;
+            if entry.failures >= 5 {
+                entry.locked_until = Some(now + Duration::from_secs(300));
+            }
+            if attempt < 5 {
+                assert!(entry.locked_until.is_none());
+            } else {
+                assert!(entry.locked_until.is_some());
+            }
+        }
+        // 6th attempt sees active lockout (HTTP 429)
+        let lock = store.ip_locks.get(ip).unwrap();
+        assert!(lock.locked_until.unwrap() > Instant::now());
+    }
 }

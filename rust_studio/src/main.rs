@@ -771,6 +771,23 @@ fn send_json(stream: TcpStream, val: serde_json::Value) {
     send_json_status(stream, 200, val);
 }
 
+fn is_allowed_host(req_host: &str, server_port: u16) -> bool {
+    if req_host.is_empty() {
+        return true;
+    }
+    let h = req_host.trim().to_ascii_lowercase();
+    h == format!("127.0.0.1:{}", server_port) || h == format!("localhost:{}", server_port)
+}
+
+fn is_allowed_origin(req_origin: &str, server_port: u16) -> bool {
+    let o = req_origin.trim().to_ascii_lowercase();
+    if o.is_empty() || o == "null" {
+        return true;
+    }
+    o == format!("http://127.0.0.1:{}", server_port)
+        || o == format!("http://localhost:{}", server_port)
+}
+
 fn handle_client(
     mut stream: TcpStream,
     state: Arc<Mutex<EngineState>>,
@@ -841,20 +858,14 @@ fn handle_client(
         }
     }
 
-    let allowed_h1 = format!("127.0.0.1:{}", server_port);
-    let allowed_h2 = format!("localhost:{}", server_port);
-    if !req_host.is_empty() && req_host != allowed_h1 && req_host != allowed_h2 {
+    if !is_allowed_host(&req_host, server_port) {
         send_json_status(stream, 403, json!({ "ok": false, "error": "Host no permitido" }));
         return;
     }
 
-    if !req_origin.is_empty() && req_origin != "null" {
-        let allowed_o1 = format!("http://127.0.0.1:{}", server_port);
-        let allowed_o2 = format!("http://localhost:{}", server_port);
-        if req_origin != allowed_o1 && req_origin != allowed_o2 {
-            send_json_status(stream, 403, json!({ "ok": false, "error": "Origin no permitido" }));
-            return;
-        }
+    if !is_allowed_origin(&req_origin, server_port) {
+        send_json_status(stream, 403, json!({ "ok": false, "error": "Origin no permitido" }));
+        return;
     }
 
     if method == "OPTIONS" {
@@ -1727,7 +1738,7 @@ fn handle_client(
 
         ("GET", "/api/app/version") => {
             let feed = state.lock().unwrap().settings.update_feed_url.clone();
-            let upd = phase_e::check_for_updates("10.0.0-Pro", &feed);
+            let upd = phase_e::check_for_updates("10.5.0-Pro", &feed);
             send_json(stream, json!({
                 "ok": true,
                 "current_version": upd.current_version,
@@ -2367,6 +2378,38 @@ fn start_rust_server(state: Arc<Mutex<EngineState>>, proxy: EventLoopProxy<UserE
     });
 
     port
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_host_and_origin_validation() {
+        assert!(is_allowed_host("127.0.0.1:8595", 8595));
+        assert!(is_allowed_host("localhost:8595", 8595));
+        assert!(!is_allowed_host("evil.example:8595", 8595));
+        assert!(!is_allowed_host("127.0.0.1:9999", 8595));
+
+        assert!(is_allowed_origin("", 8595));
+        assert!(is_allowed_origin("null", 8595));
+        assert!(is_allowed_origin("http://127.0.0.1:8595", 8595));
+        assert!(is_allowed_origin("http://localhost:8595", 8595));
+        assert!(!is_allowed_origin("https://evil.example", 8595));
+        assert!(!is_allowed_origin("http://127.0.0.1:8595.evil.com", 8595));
+    }
+
+    #[test]
+    fn test_session_token_constant_time_compare() {
+        let tok = phase_e::generate_random_hex(32);
+        assert_eq!(tok.len(), 64);
+        assert!(phase_e::constant_time_eq(&tok, &tok));
+        assert!(!phase_e::constant_time_eq(&tok, ""));
+        let mut wrong = tok.clone();
+        wrong.pop();
+        wrong.push(if tok.ends_with('0') { '1' } else { '0' });
+        assert!(!phase_e::constant_time_eq(&tok, &wrong));
+    }
 }
 
 fn terminate_existing_instances() {

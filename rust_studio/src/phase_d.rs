@@ -1,8 +1,11 @@
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::{BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 use winreg::enums::*;
 use winreg::{RegKey, HKEY};
 
@@ -51,51 +54,50 @@ pub struct SpeedtestResult {
 }
 
 pub fn run_speedtest() -> Result<SpeedtestResult, String> {
-    let ps = r#"
-$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$wc = New-Object System.Net.WebClient
-$wc.Headers.Add('User-Agent','Valkyrie-PC/8.2')
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(25))
+        .user_agent("Valkyrie-PC/10.5")
+        .build();
 
-# Ping HTTP a Cloudflare
-$swP = [Diagnostics.Stopwatch]::StartNew()
-$null = $wc.DownloadData('https://speed.cloudflare.com/__down?bytes=0')
-$swP.Stop()
-$pingMs = [math]::Round($swP.Elapsed.TotalMilliseconds, 1)
+    // 1) Ping HTTP a Cloudflare Edge
+    let t_ping = Instant::now();
+    let _ = agent
+        .get("https://speed.cloudflare.com/__down?bytes=0")
+        .call()
+        .map_err(|e| format!("No se pudo conectar con Cloudflare Speedtest: {}", e))?;
+    let ping_ms = (t_ping.elapsed().as_secs_f64() * 1000.0 * 10.0).round() / 10.0;
 
-# Descarga 10 MB
-$dlBytes = 10000000
-$swD = [Diagnostics.Stopwatch]::StartNew()
-$data = $wc.DownloadData("https://speed.cloudflare.com/__down?bytes=$dlBytes")
-$swD.Stop()
-$dlMbps = [math]::Round(($data.Length * 8.0) / ($swD.Elapsed.TotalSeconds * 1000000.0), 2)
+    // 2) Descarga 10 MB en streaming nativo
+    let t_dl = Instant::now();
+    let dl_resp = agent
+        .get("https://speed.cloudflare.com/__down?bytes=10000000")
+        .call()
+        .map_err(|e| format!("Error en prueba de descarga: {}", e))?;
+    let mut reader = dl_resp.into_reader();
+    let mut buf = [0u8; 65536];
+    let mut total_dl: u64 = 0;
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => total_dl += n as u64,
+            Err(e) => return Err(format!("Error leyendo stream de descarga: {}", e)),
+        }
+    }
+    let dl_secs = t_dl.elapsed().as_secs_f64().max(0.001);
+    let dl = (((total_dl as f64 * 8.0) / (dl_secs * 1_000_000.0)) * 100.0).round() / 100.0;
 
-# Subida 2 MB
-$upBuf = New-Object byte[] 2000000
-$swU = [Diagnostics.Stopwatch]::StartNew()
-$null = $wc.UploadData('https://speed.cloudflare.com/__up', 'POST', $upBuf)
-$swU.Stop()
-$ulMbps = [math]::Round(($upBuf.Length * 8.0) / ($swU.Elapsed.TotalSeconds * 1000000.0), 2)
+    // 3) Subida 2 MB nativa
+    let up_buf = vec![0x56u8; 2_000_000];
+    let t_ul = Instant::now();
+    let _ = agent
+        .post("https://speed.cloudflare.com/__up")
+        .set("Content-Type", "application/octet-stream")
+        .send_bytes(&up_buf)
+        .map_err(|e| format!("Error en prueba de subida: {}", e))?;
+    let ul_secs = t_ul.elapsed().as_secs_f64().max(0.001);
+    let ul = (((up_buf.len() as f64 * 8.0) / (ul_secs * 1_000_000.0)) * 100.0).round() / 100.0;
 
-[PSCustomObject]@{
-    ping_ms = $pingMs
-    download_mbps = $dlMbps
-    upload_mbps = $ulMbps
-    server = 'Cloudflare Edge (1.1.1.1)'
-} | ConvertTo-Json -Compress
-"#;
-    let raw = run_ps(ps)?;
-    let v: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|e| format!("No se pudo interpretar resultado del speedtest: {}", e))?;
-
-    let ping_ms = v.get("ping_ms").and_then(|x| x.as_f64()).unwrap_or(0.0);
-    let dl = v.get("download_mbps").and_then(|x| x.as_f64()).unwrap_or(0.0);
-    let ul = v.get("upload_mbps").and_then(|x| x.as_f64()).unwrap_or(0.0);
-    let server = v
-        .get("server")
-        .and_then(|x| x.as_str())
-        .unwrap_or("Cloudflare Edge")
-        .to_string();
+    let server = "Cloudflare Edge (1.1.1.1)".to_string();
 
     let verdict = if dl >= 100.0 && ping_ms <= 50.0 {
         "🚀 Conexión excelente (gaming competitivo y streaming 4K)"
@@ -277,8 +279,23 @@ if ($null -ne $t) {
 }
 
 pub fn clear_clipboard() -> Result<String, String> {
-    let _ = run_ps("Set-Clipboard -Value $null")?;
-    Ok("📋 Portapapeles limpiado con éxito.".into())
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(h_wnd_new_owner: isize) -> i32;
+        fn EmptyClipboard() -> i32;
+        fn CloseClipboard() -> i32;
+    }
+    unsafe {
+        if OpenClipboard(0) == 0 {
+            return Err("No se pudo abrir el portapapeles de Windows (en uso por otra app).".into());
+        }
+        let emptied = EmptyClipboard() != 0;
+        CloseClipboard();
+        if !emptied {
+            return Err("No se pudo vaciar el portapapeles de Windows.".into());
+        }
+    }
+    Ok("📋 Portapapeles limpiado con éxito (Win32 nativo).".into())
 }
 
 // ============================================================================
@@ -420,13 +437,29 @@ pub fn hash_file_sha256(raw_path: &str) -> Result<FileHashResult, String> {
         return Err("El archivo especificado no existe o es una carpeta.".into());
     }
     let size_b = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-    let escaped = clean.replace('\'', "''");
-    let ps = format!("(Get-FileHash -LiteralPath '{}' -Algorithm SHA256).Hash", escaped);
-    let hash = run_ps(&ps)?.to_lowercase();
-    if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err("No se pudo calcular el hash SHA-256.".into());
+    let file = fs::File::open(p).map_err(|e| format!("No se pudo abrir el archivo: {}", e))?;
+    let mut reader = BufReader::with_capacity(65536, file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("Error leyendo archivo para SHA-256: {}", e))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
     }
-    let file_name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let digest = hasher.finalize();
+    let mut hash = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hash, "{:02x}", b);
+    }
+    let file_name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     Ok(FileHashResult {
         path: clean.to_string(),
         file_name,
@@ -630,4 +663,40 @@ pub fn restart_pnp_device(instance_id: &str) -> Result<String, String> {
     );
     let _ = run_ps(&ps)?;
     Ok(format!("🔌 Periférico reiniciado correctamente ({}).", id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_hosts_line_enabled_disabled_and_comments() {
+        let enabled = parse_hosts_line("0.0.0.0 ads.example.com # bloqueado").unwrap();
+        assert!(enabled.0);
+        assert_eq!(enabled.1, "0.0.0.0");
+        assert_eq!(enabled.2, "ads.example.com");
+        assert_eq!(enabled.3, "bloqueado");
+
+        let vk_disabled = parse_hosts_line("#VK# 127.0.0.1 tracker.local").unwrap();
+        assert!(!vk_disabled.0);
+        assert_eq!(vk_disabled.1, "127.0.0.1");
+        assert_eq!(vk_disabled.2, "tracker.local");
+
+        assert!(parse_hosts_line("# Comentario normal de Windows").is_none());
+        assert!(parse_hosts_line("   ").is_none());
+    }
+
+    #[test]
+    fn test_hash_file_sha256_native_known_vector() {
+        let tmp = std::env::temp_dir().join("valkyrie_sha256_unit_test.bin");
+        fs::write(&tmp, b"abc").unwrap();
+        let res = hash_file_sha256(tmp.to_string_lossy().as_ref()).unwrap();
+        let _ = fs::remove_file(&tmp);
+        // SHA-256("abc") = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+        assert_eq!(
+            res.sha256,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert!(res.virustotal_url.ends_with(&res.sha256));
+    }
 }

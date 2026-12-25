@@ -2,7 +2,7 @@
 ; Compilar con: iscc "Valkyrie-PC-Setup.iss"
 
 #define MyAppName "Valkyrie-PC"
-#define MyAppVersion "10.0.0"
+#define MyAppVersion "10.5.0"
 #define MyAppPublisher "Valkyrie Software"
 #define MyAppExeName "valkyrie_studio.exe"
 

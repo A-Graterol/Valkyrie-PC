@@ -38,7 +38,7 @@
       <div class="win-titlebar-left">
         <img src="/logo.png" alt="" class="win-titlebar-logo" />
         <span>Valkyrie-PC</span>
-        <span class="badge badge-dim">v10.0 Pro</span>
+        <span class="badge badge-dim">v10.5 Pro</span>
       </div>
       <div class="win-titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" title="Minimizar">─</button>
@@ -190,7 +190,7 @@
           </div>
 
           <div class="card" draggable="true" data-card-id="gpu">
-            <div class="card-tag"><span>GPU DEDICADA</span><span class="row-actions"><span id="igpu-temp-pill" class="badge badge-dim">iGPU --</span><span id="rx-temp-pill" class="badge badge-emerald">--°C</span></span></div>
+            <div class="card-tag"><span id="card-gpu-title" class="gpu-title-trunc">GPU DEDICADA</span><span class="row-actions"><span id="igpu-temp-pill" class="badge badge-dim">iGPU --</span><span id="rx-temp-pill" class="badge badge-emerald">--°C</span></span></div>
             <div class="metric-big" id="card-gpu">0.0%</div>
             <div class="metric-sub" id="card-vram">VRAM: -- / 8192 MB · Fan: --%</div>
             <div class="bar-track"><div id="bar-vram" class="bar-fill emerald"></div></div>
@@ -613,7 +613,7 @@
         </div>
 
         <div class="grid-2">
-          <div class="card">
+          <div class="card" id="card-igpu-control">
             <div class="card-tag"><span>GRÁFICA INTEGRADA (iGPU)</span><span id="lab-igpu-badge" class="badge badge-amber">ADMIN</span></div>
             <div class="metric-big" id="lab-igpu-status">Estado: OK</div>
             <div class="section-sub">0 monitores conectados. Apágala en Windows con 1 clic o desde tu MSI BIOS luego para liberar ~600 MB RAM.</div>
@@ -1196,16 +1196,40 @@
     </div>
   </div>
 
-  <!-- UNIVERSAL ONBOARDING WIZARD -->
+  <!-- UNIVERSAL ONBOARDING WIZARD v2 -->
   <div class="vk-modal-backdrop" id="onboard-backdrop">
-    <div class="vk-modal" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
+    <div class="vk-modal vk-modal-wide" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
       <div class="vk-modal-title" id="onboard-title">🧭 Asistente Inicial — Valkyrie-PC Universal</div>
       <div class="vk-modal-body" id="onboard-hw-text">Detectando tu procesador, tarjeta gráfica, memoria RAM y tipo de equipo...</div>
-      <div class="row-actions mt-10">
-        <button type="button" class="btn btn-primary btn-sm" data-onboard-preset="gaming">🎮 Perfil Gaming</button>
-        <button type="button" class="btn btn-emerald btn-sm" data-onboard-preset="work">💼 Trabajo / Estudio</button>
-        <button type="button" class="btn btn-sm" data-onboard-preset="quiet">🔋 Ahorro / Silencioso</button>
+      <div class="onboard-hw-grid" id="onboard-hw-grid"></div>
+
+      <div class="onboard-section">
+        <div class="onboard-label">🌐 Idioma / Language</div>
+        <div class="row-actions">
+          <button type="button" class="pill-tab active" data-onboard-lang="es">🇪🇸 Español (ES)</button>
+          <button type="button" class="pill-tab" data-onboard-lang="en">🇺🇸 English (EN)</button>
+          <button type="button" class="pill-tab" data-onboard-lang="pt">🇧🇷 Português (PT)</button>
+        </div>
       </div>
+
+      <div class="onboard-section">
+        <div class="onboard-label">🎨 Superficie Visual</div>
+        <div class="row-actions">
+          <button type="button" class="pill-tab active" data-onboard-surface="obsidian">🌌 Obsidian</button>
+          <button type="button" class="pill-tab" data-onboard-surface="amoled">🖤 AMOLED</button>
+          <button type="button" class="pill-tab" data-onboard-surface="light">☀️ Modo Claro</button>
+        </div>
+      </div>
+
+      <div class="onboard-section">
+        <div class="onboard-label">⚡ Perfil Inicial Recomendado</div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-onboard-preset="gaming">🎮 Perfil Gaming</button>
+          <button type="button" class="btn btn-emerald btn-sm" data-onboard-preset="work">💼 Trabajo / Estudio</button>
+          <button type="button" class="btn btn-sm" data-onboard-preset="quiet">🔋 Ahorro / Silencioso</button>
+        </div>
+      </div>
+
       <div class="vk-modal-actions mt-10">
         <button type="button" class="btn btn-sm" id="onboard-close">Cerrar</button>
       </div>

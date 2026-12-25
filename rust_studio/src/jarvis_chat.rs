@@ -1,10 +1,29 @@
 use crate::profiles::AiConfig;
-use std::os::windows::process::CommandExt;
-use std::process::Command;
+use serde_json::json;
+use std::time::Duration;
 
-const CREATE_NO_WINDOW: u32 = 0x08000000;
+fn is_valid_http_url(url: &str) -> bool {
+    let u = url.trim();
+    (u.starts_with("https://") || u.starts_with("http://"))
+        && !u.chars().any(|c| c.is_whitespace() || c.is_control())
+}
 
-/// Asistente IA Universal para Valkyrie-PC:
+fn is_safe_model_name(model: &str) -> bool {
+    let m = model.trim();
+    !m.is_empty()
+        && m.len() <= 128
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '/'))
+}
+
+fn http_agent(timeout_secs: u64) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(timeout_secs))
+        .user_agent("Valkyrie-PC/10.5")
+        .build()
+}
+
+/// Asistente IA Universal para Valkyrie-PC (HTTP 100% nativo en Rust via `ureq`, 0 PowerShell):
 /// Soporta Gemini API, OpenAI-compatible (OpenAI/Groq/OpenRouter), Ollama local/LAN
 /// y Motor Forense Local instantáneo (100% offline).
 pub fn ask_jarvis_with_context(
@@ -72,81 +91,61 @@ PREGUNTA DEL USUARIO: {}\n\nRESPUESTA:",
     (fallback, "VALKYRIE Motor Forense Local".into())
 }
 
-fn is_valid_http_url(url: &str) -> bool {
-    let u = url.trim();
-    (u.starts_with("https://") || u.starts_with("http://"))
-        && !u.chars().any(|c| c.is_whitespace() || c.is_control())
-}
-
-fn is_safe_model_name(model: &str) -> bool {
-    let m = model.trim();
-    !m.is_empty()
-        && m.len() <= 128
-        && m.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':' | '/'))
-}
-
-fn run_ps_with_stdin(script: &str, stdin_text: &str, envs: &[(&str, &str)]) -> Option<String> {
-    let mut cmd = Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW);
-    for (k, v) in envs {
-        cmd.env(k, v);
-    }
-    let mut child = cmd.spawn().ok()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        use std::io::Write;
-        let _ = stdin.write_all(stdin_text.as_bytes());
-    }
-    let out = child.wait_with_output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let txt = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if txt.is_empty() { None } else { Some(txt) }
-}
-
 fn call_gemini_api(prompt: &str, api_key: &str, model: &str) -> Option<String> {
     if !is_safe_model_name(model) || api_key.trim().is_empty() {
         return None;
     }
-    let ps = r#"
-$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
-$p = [Console]::In.ReadToEnd()
-$uri = "https://generativelanguage.googleapis.com/v1beta/models/$($env:VK_AI_MODEL):generateContent?key=$($env:VK_AI_KEY)"
-$body = @{ contents = @(@{ parts = @(@{ text = $p }) }) } | ConvertTo-Json -Depth 6
-$res = Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
-$res.candidates[0].content.parts[0].text
-"#;
-    run_ps_with_stdin(ps, prompt, &[("VK_AI_KEY", api_key.trim()), ("VK_AI_MODEL", model.trim())])
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+        model.trim()
+    );
+    let body = json!({
+        "contents": [{ "parts": [{ "text": prompt }] }]
+    });
+    let resp = http_agent(20)
+        .post(&url)
+        .set("x-goog-api-key", api_key.trim())
+        .send_json(body)
+        .ok()?;
+    let val: serde_json::Value = resp.into_json().ok()?;
+    let txt = val
+        .get("candidates")?
+        .get(0)?
+        .get("content")?
+        .get("parts")?
+        .get(0)?
+        .get("text")?
+        .as_str()?
+        .trim()
+        .to_string();
+    if txt.is_empty() { None } else { Some(txt) }
 }
 
 fn call_openai_compatible(prompt: &str, api_key: &str, endpoint: &str, model: &str) -> Option<String> {
     if !is_valid_http_url(endpoint) || !is_safe_model_name(model) || api_key.trim().is_empty() {
         return None;
     }
-    let ps = r#"
-$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
-$p = [Console]::In.ReadToEnd()
-$hdr = @{ Authorization = "Bearer $($env:VK_AI_KEY)" }
-$body = @{ model = $env:VK_AI_MODEL; messages = @(@{ role = 'user'; content = $p }); max_tokens = 320; temperature = 0.3 } | ConvertTo-Json -Depth 5
-$res = Invoke-RestMethod -Method Post -Uri $env:VK_AI_ENDPOINT -Headers $hdr -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
-$res.choices[0].message.content
-"#;
-    run_ps_with_stdin(
-        ps,
-        prompt,
-        &[
-            ("VK_AI_KEY", api_key.trim()),
-            ("VK_AI_MODEL", model.trim()),
-            ("VK_AI_ENDPOINT", endpoint.trim()),
-        ],
-    )
+    let body = json!({
+        "model": model.trim(),
+        "messages": [{ "role": "user", "content": prompt }],
+        "max_tokens": 320,
+        "temperature": 0.3
+    });
+    let resp = http_agent(20)
+        .post(endpoint.trim())
+        .set("Authorization", &format!("Bearer {}", api_key.trim()))
+        .send_json(body)
+        .ok()?;
+    let val: serde_json::Value = resp.into_json().ok()?;
+    let txt = val
+        .get("choices")?
+        .get(0)?
+        .get("message")?
+        .get("content")?
+        .as_str()?
+        .trim()
+        .to_string();
+    if txt.is_empty() { None } else { Some(txt) }
 }
 
 fn call_ollama_http(prompt: &str, base_url: &str, preferred_model: &str) -> Option<(String, String)> {
@@ -154,33 +153,42 @@ fn call_ollama_http(prompt: &str, base_url: &str, preferred_model: &str) -> Opti
     if !is_valid_http_url(clean_base) {
         return None;
     }
-    let ps = r#"
-$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop';
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;
-$p = [Console]::In.ReadToEnd()
-$tags = Invoke-RestMethod -Uri "$($env:VK_OLLAMA_URL)/api/tags" -TimeoutSec 3
-$models = @($tags.models | Where-Object { $_.name -notmatch 'embed' } | ForEach-Object { $_.name })
-if ($models.Count -eq 0) { exit 1 }
-$pref = $env:VK_AI_MODEL
-$chosen = if ($pref -and ($models -contains $pref)) { $pref } else { $models[0] }
-$body = @{ model = $chosen; prompt = $p; stream = $false; options = @{ num_predict = 260; temperature = 0.3 } } | ConvertTo-Json -Depth 4
-$res = Invoke-RestMethod -Method Post -Uri "$($env:VK_OLLAMA_URL)/api/generate" -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 20
-Write-Output ("MODEL:" + $chosen)
-Write-Output $res.response
-"#;
-    let raw = run_ps_with_stdin(
-        ps,
-        prompt,
-        &[("VK_OLLAMA_URL", clean_base), ("VK_AI_MODEL", preferred_model.trim())],
-    )?;
-    let mut lines = raw.lines();
-    let first = lines.next()?;
-    if !first.starts_with("MODEL:") {
+    let tags_resp = http_agent(3)
+        .get(&format!("{}/api/tags", clean_base))
+        .call()
+        .ok()?;
+    let tags_val: serde_json::Value = tags_resp.into_json().ok()?;
+    let models: Vec<String> = tags_val
+        .get("models")?
+        .as_array()?
+        .iter()
+        .filter_map(|m| m.get("name").and_then(|n| n.as_str()))
+        .filter(|n| !n.to_ascii_lowercase().contains("embed"))
+        .map(|s| s.to_string())
+        .collect();
+    if models.is_empty() {
         return None;
     }
-    let model = first.trim_start_matches("MODEL:").to_string();
-    let ans: String = lines.collect::<Vec<_>>().join("\n").trim().to_string();
-    if ans.is_empty() { None } else { Some((ans, model)) }
+    let pref = preferred_model.trim();
+    let chosen = if !pref.is_empty() && models.iter().any(|m| m == pref) {
+        pref.to_string()
+    } else {
+        models[0].clone()
+    };
+
+    let gen_body = json!({
+        "model": chosen,
+        "prompt": prompt,
+        "stream": false,
+        "options": { "num_predict": 260, "temperature": 0.3 }
+    });
+    let gen_resp = http_agent(20)
+        .post(&format!("{}/api/generate", clean_base))
+        .send_json(gen_body)
+        .ok()?;
+    let gen_val: serde_json::Value = gen_resp.into_json().ok()?;
+    let ans = gen_val.get("response")?.as_str()?.trim().to_string();
+    if ans.is_empty() { None } else { Some((ans, chosen)) }
 }
 
 /// Prueba la conexión al proveedor de IA configurado sin modificar ajustes.
@@ -239,30 +247,29 @@ fn build_local_forensic_answer(q: &str, ctx: &str) -> String {
         format!(
             "Analicé tus sensores en este instante:\n{}\n\n\
 👉 Recomendación rápida:\n\
-1) Pulsa '⚡ Gaming Boost Ahora' para recortar RAM ociosa y cerrar overlays.\n\
-2) Revisa en '04 // Red & Ping' o '14 // Speedtest' si el jitter o la latencia subió.\n\
-3) Si un juego usa mal la GPU, fíjalo en tu GPU de alto rendimiento en '02 // Procesos'.",
+1. Activa el botón '⚡ Gaming Boost' arriba para recortar RAM ociosa y poner energía en Alto Rendimiento.\n\
+2. Revisa en 'Procesos' si algún navegador o app de fondo consume mucha CPU/RAM.\n\
+3. En 'Red & Ping Gaming' comprueba si hay jitter o pérdida de paquetes.",
             ctx
         )
-    } else if ql.contains("disco") || ql.contains("espacio") || ql.contains("lleno") || ql.contains("gb") {
+    } else if ql.contains("disco") || ql.contains("espacio") || ql.contains("lleno") || ql.contains("c:") {
         format!(
-            "Estado actual de almacenamiento y sistema:\n{}\n\n\
-👉 Acción recomendada:\n\
-1) Abre '13 // Limpieza Profunda' para limpiar cachés de navegadores (Chrome/Brave/Edge/Firefox) sin perder cookies.\n\
-2) Usa el Treemap en '13 // Limpieza Profunda' o '07 // Explorador de Discos' para ubicar carpetas gigantes.",
+            "Estado de discos actual:\n{}\n\n\
+👉 Para liberar espacio rápido sin riesgos:\n\
+1. Ve a 'Limpieza por Carpeta' y escanea cachés temporales y shaders.\n\
+2. Usa 'Explorador de Discos' -> 'Archivos Gigantes' o 'Juegos' para mover títulos pesados a otro disco.",
             ctx
         )
-    } else if ql.contains("calor") || ql.contains("temp") || ql.contains("calient") {
+    } else if ql.contains("temp") || ql.contains("calient") || ql.contains("ventilador") {
         format!(
             "Lectura térmica en vivo:\n{}\n\n\
-👉 Acción recomendada:\n\
-Si la GPU o CPU supera 80°C en reposo, revisa flujo de aire/ventiladores y cierra procesos con alto consumo en '02 // Procesos'.",
+👉 Si tu CPU o GPU supera 85 °C en carga prolongada, verifica la curva de ventiladores, limpieza de polvo y cambia al perfil Silencioso/Equilibrado cuando no juegues.",
             ctx
         )
     } else {
         format!(
-            "Telemetría actual de tu equipo:\n{}\n\n\
-💡 Consejo: Puedes configurar tu propia API Key de Gemini, OpenAI u Ollama local en '10 // Personalizar' para respuestas IA generativas completas, o consultarme sobre lag, temperaturas, discos o errores BSOD.",
+            "Diagnóstico instantáneo de tu PC (Motor Forense Local):\n{}\n\n\
+💡 Consejo: Puedes conectar Google Gemini, OpenAI/Groq o Ollama en 'Personalizar' para respuestas conversacionales extendidas, o preguntarme sobre lag, temperaturas, discos o red.",
             ctx
         )
     }

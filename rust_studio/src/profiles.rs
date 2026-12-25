@@ -40,6 +40,7 @@ extern "system" {
 }
 
 const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x01;
+const CRYPTPROTECT_LOCAL_MACHINE: u32 = 0x04;
 
 fn hex_encode(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2);
@@ -74,25 +75,31 @@ pub fn dpapi_encrypt_string(plain: &str) -> String {
         cb_data: input.len() as u32,
         pb_data: input.as_mut_ptr(),
     };
-    let mut out_blob = DataBlob {
-        cb_data: 0,
-        pb_data: std::ptr::null_mut(),
-    };
-    unsafe {
-        let ok = CryptProtectData(
-            &in_blob,
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut out_blob,
-        );
-        if ok != 0 && !out_blob.pb_data.is_null() && out_blob.cb_data > 0 {
-            let slice = std::slice::from_raw_parts(out_blob.pb_data, out_blob.cb_data as usize);
-            let encoded = format!("dpapi:{}", hex_encode(slice));
-            LocalFree(out_blob.pb_data as *mut std::ffi::c_void);
-            return encoded;
+    let empty_descr: [u16; 1] = [0];
+    for flags in [
+        CRYPTPROTECT_UI_FORBIDDEN,
+        CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE,
+    ] {
+        let mut out_blob = DataBlob {
+            cb_data: 0,
+            pb_data: std::ptr::null_mut(),
+        };
+        unsafe {
+            let ok = CryptProtectData(
+                &in_blob,
+                empty_descr.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                flags,
+                &mut out_blob,
+            );
+            if ok != 0 && !out_blob.pb_data.is_null() && out_blob.cb_data > 0 {
+                let slice = std::slice::from_raw_parts(out_blob.pb_data, out_blob.cb_data as usize);
+                let encoded = format!("dpapi:{}", hex_encode(slice));
+                LocalFree(out_blob.pb_data as *mut std::ffi::c_void);
+                return encoded;
+            }
         }
     }
     trimmed.to_string()
@@ -452,5 +459,24 @@ impl StudioSettings {
         };
         self.save();
         added
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_dpapi_round_trip_and_prefix() {
+        let secret = "AIzaSyTest-Valkyrie-DPAPI-10.5";
+        let encrypted = dpapi_encrypt_string(secret);
+        assert!(encrypted.starts_with("dpapi:"), "Debe tener prefijo dpapi:");
+        assert_ne!(encrypted, secret);
+        // Idempotente si ya empieza con dpapi:
+        assert_eq!(dpapi_encrypt_string(&encrypted), encrypted);
+        let decrypted = dpapi_decrypt_string(&encrypted);
+        assert_eq!(decrypted, secret);
+        // Texto vacío permanece vacío
+        assert_eq!(dpapi_encrypt_string(""), "");
     }
 }

@@ -2,12 +2,12 @@
   <img src="ui/valkyrie_logo.png" alt="Valkyrie-PC Logo" width="140" />
   <h1>🛡️ Valkyrie-PC</h1>
   <p><strong>Suite universal todo-en-uno de optimización, telemetría, privacidad y diagnóstico para Windows 10/11 (x64)</strong></p>
-  <p>Construida con <strong>Rust + Win32 API + WebView2</strong> en un binario ultrarrápido (~3.4 MB), <strong>0% Python</strong>, blindaje de seguridad <strong>Anti-Todo</strong> (token CSRF 256-bit, CSP estricta, cifrado DPAPI, validación SHA-256 en Auto-Updater) e <strong>i18n dinámico 100% (ES / EN / PT)</strong>.</p>
+  <p>Construida con <strong>Rust + Win32 API + WebView2</strong> (<strong>SHA-256, HTTP/TLS y Portapapeles 100% nativos en Rust</strong>, <strong>0% Python</strong>), blindaje de seguridad <strong>Anti-Todo</strong> (CSRF 256-bit, CSP estricta, DPAPI, verificación SHA-256 en Auto-Updater), <strong>9/9 pruebas unitarias (`cargo test`)</strong>, <strong>Onboarding v2 multi-hardware</strong>, <strong>CI/CD automático en GitHub Actions</strong> e <strong>i18n dinámico 100% (ES / EN / PT)</strong>.</p>
 </div>
 
 ---
 
-## ✨ Características Principales (v10.0.0 Pro)
+## ✨ Características Principales (v10.5.0 Pro)
 
 | Icono | Módulo | Capacidades |
 | :---: |---|---|
@@ -33,8 +33,8 @@
 
 Descarga la última versión desde **[Releases](https://github.com/A-Graterol/Valkyrie-PC/releases/latest)**:
 
-- **Instalador Windows x64 (`.exe`):** `Valkyrie-PC-Setup-v10.0.0.exe` (instalación guiada ES/EN/PT con accesos directos, auto-actualizador 1-clic con verificación SHA-256 y desinstalador).
-- **Versión Portable (`.zip`):** `Valkyrie-PC-v10.0-Portable.zip` (o ejecuta `valkyrie_studio.exe` solo: toda la interfaz modular de 15 islas y los 15 iconos están embebidos en un único binario, 0% Python).
+- **Instalador Windows x64 (`.exe`):** `Valkyrie-PC-Setup-v10.5.0.exe` (instalación guiada ES/EN/PT con accesos directos, auto-actualizador 1-clic con verificación SHA-256 nativa y desinstalador).
+- **Versión Portable (`.zip`):** `Valkyrie-PC-v10.5-Portable.zip` (o ejecuta `valkyrie_studio.exe` solo: toda la interfaz modular de 15 islas, Onboarding v2 multi-hardware y los 15 iconos están embebidos en un único binario, 0% Python).
 
 ---
 

@@ -794,6 +794,13 @@ pub fn scan_registry_orphans() -> Vec<RegistryOrphan> {
     out
 }
 
+fn is_allowed_uninstall_subkey(subkey: &str) -> bool {
+    let valid_prefix = subkey.starts_with("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\")
+        || subkey.starts_with("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\")
+        || subkey.starts_with("SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\");
+    valid_prefix && !subkey.contains("..") && !subkey.ends_with('\\')
+}
+
 pub fn clean_registry_orphans(items: &[(String, String)]) -> Result<(usize, String), String> {
     if items.is_empty() {
         return Ok((0, String::new()));
@@ -831,11 +838,7 @@ pub fn clean_registry_orphans(items: &[(String, String)]) -> Result<(usize, Stri
 
     let mut removed = 0usize;
     for (hive, subkey) in items {
-        // Strict allowlist: ONLY Uninstall subkeys!
-        let allowed = subkey.starts_with("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\")
-            || subkey.starts_with("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\")
-            || subkey.starts_with("SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\");
-        if !allowed {
+        if !is_allowed_uninstall_subkey(subkey) {
             continue;
         }
         let root = match hive.as_str() {
@@ -849,4 +852,28 @@ pub fn clean_registry_orphans(items: &[(String, String)]) -> Result<(usize, Stri
     }
 
     Ok((removed, backup_file.to_string_lossy().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_uninstall_registry_allowlist() {
+        assert!(is_allowed_uninstall_subkey(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MyOldApp"
+        ));
+        assert!(is_allowed_uninstall_subkey(
+            "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{1234}"
+        ));
+        assert!(!is_allowed_uninstall_subkey(
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Evil"
+        ));
+        assert!(!is_allowed_uninstall_subkey(
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"
+        ));
+        assert!(!is_allowed_uninstall_subkey(
+            "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\..\\Run"
+        ));
+    }
 }

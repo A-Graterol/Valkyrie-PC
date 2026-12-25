@@ -352,10 +352,21 @@ const THEMES = {
           });
         }
 
+        const rawIgpuName = d.gpu && d.gpu.igpu_name;
+        const rawIgpuStatus = d.gpu && d.gpu.igpu_status;
+        const hasIgpu = rawIgpuName !== undefined
+          ? (Boolean(String(rawIgpuName || "").trim()) && !/^(n\/?d|n\/?a|none|—|-)$/i.test(String(rawIgpuName).trim()))
+          : (Boolean(String(rawIgpuStatus || "").trim()) && !/^(no detectada|n\/?d|n\/?a|none|—|-)$/i.test(String(rawIgpuStatus).trim()));
+
         const igpuPill = document.getElementById("igpu-temp-pill");
         if (igpuPill) {
-          igpuPill.textContent = th.igpu_c != null ? `iGPU ${Number(th.igpu_c).toFixed(0)}°C` : `iGPU ${d.gpu.igpu_enabled_in_windows ? "OK" : "OFF"}`;
+          igpuPill.classList.toggle("is-hidden", !hasIgpu);
+          if (hasIgpu) {
+            igpuPill.textContent = th.igpu_c != null ? `iGPU ${Number(th.igpu_c).toFixed(0)}°C` : `iGPU ${d.gpu.igpu_enabled_in_windows ? "OK" : "OFF"}`;
+          }
         }
+        const igpuCard = document.getElementById("card-igpu-control");
+        if (igpuCard) igpuCard.classList.toggle("is-hidden", !hasIgpu);
 
         // Cards
         document.getElementById("card-cpu").textContent = `${cpuPct}%`;
@@ -367,9 +378,17 @@ const THEMES = {
         document.getElementById("ram-free").textContent = `${Number(d.ram.avail_gb || 0).toFixed(2)} GB libres`;
         document.getElementById("card-ram-sub").textContent = `${Number(d.ram.used_gb || 0).toFixed(2)} / ${Number(d.ram.total_gb || 0).toFixed(1)} GB · Swap: ${Number(d.ram.swap_gb || 0).toFixed(2)} GB`;
 
+        const gpuTitleEl = document.getElementById("card-gpu-title");
+        const detectedGpuName = (d.gpu && (d.gpu.primary_name || d.gpu.gpu_name || d.gpu.rx570_name || "")).trim();
+        if (gpuTitleEl && detectedGpuName && !/^(n\/?d|n\/?a|none)$/i.test(detectedGpuName)) {
+          gpuTitleEl.textContent = detectedGpuName;
+          gpuTitleEl.title = detectedGpuName;
+        }
         document.getElementById("card-gpu").textContent = `${gpuPct}%`;
         document.getElementById("rx-temp-pill").textContent = gpuTempTxt;
-        document.getElementById("card-vram").textContent = `VRAM: ${Number(d.gpu.rx570_vram_used_mb || 0).toFixed(0)} / ${Math.round(d.gpu.rx570_vram_total_mb)} MB · Fan: ${fanTxt}`;
+        const fanNum = th.gpu_fan_pct != null ? Number(th.gpu_fan_pct) : 0;
+        const vramBase = `VRAM: ${Number(d.gpu.rx570_vram_used_mb || 0).toFixed(0)} / ${Math.round(d.gpu.rx570_vram_total_mb)} MB`;
+        document.getElementById("card-vram").textContent = fanNum > 0 ? `${vramBase} · Fan: ${fanTxt}` : vramBase;
         const vramRatio = Math.min(1, Math.max(0, d.gpu.rx570_vram_used_mb / Math.max(1, d.gpu.rx570_vram_total_mb)));
         document.getElementById("bar-vram").style.transform = `scaleX(${vramRatio})`;
 
@@ -2082,7 +2101,17 @@ const THEMES = {
         "Filtrar evento, proveedor o código...": "Filter event, provider or code...",
         "Filtrar entradas de hosts por dominio o IP...": "Filter hosts entries by domain or IP...",
         "Filtrar dispositivo, clase o fabricante...": "Filter device, class or manufacturer...",
-        "PIN (6 dígitos)": "PIN (6 digits)"
+        "PIN (6 dígitos)": "PIN (6 digits)",
+        "🧭 Asistente Inicial — Valkyrie-PC Universal": "🧭 Initial Setup Wizard — Valkyrie-PC Universal",
+        "🌐 Idioma / Language": "🌐 Language",
+        "🎨 Superficie Visual": "🎨 Visual Surface",
+        "⚡ Perfil Inicial Recomendado": "⚡ Recommended Initial Profile",
+        "🌌 Obsidian": "🌌 Obsidian",
+        "🖤 AMOLED": "🖤 AMOLED",
+        "☀️ Modo Claro": "☀️ Light Mode",
+        "🎮 Perfil Gaming": "🎮 Gaming Profile",
+        "💼 Trabajo / Estudio": "💼 Work / Study",
+        "🔋 Ahorro / Silencioso": "🔋 Quiet / Power Saver"
       },
       pt: {
         "MÓDULOS DE INGENIERÍA": "MÓDULOS DE ENGENHARIA",
@@ -2257,7 +2286,17 @@ const THEMES = {
         "Filtrar evento, proveedor o código...": "Filtrar evento, provedor ou código...",
         "Filtrar entradas de hosts por dominio o IP...": "Filtrar entradas hosts por domínio ou IP...",
         "Filtrar dispositivo, clase o fabricante...": "Filtrar dispositivo, classe ou fabricante...",
-        "PIN (6 dígitos)": "PIN (6 dígitos)"
+        "PIN (6 dígitos)": "PIN (6 dígitos)",
+        "🧭 Asistente Inicial — Valkyrie-PC Universal": "🧭 Assistente Inicial — Valkyrie-PC Universal",
+        "🌐 Idioma / Language": "🌐 Idioma / Language",
+        "🎨 Superficie Visual": "🎨 Superfície Visual",
+        "⚡ Perfil Inicial Recomendado": "⚡ Perfil Inicial Recomendado",
+        "🌌 Obsidian": "🌌 Obsidian",
+        "🖤 AMOLED": "🖤 AMOLED",
+        "☀️ Modo Claro": "☀️ Modo Claro",
+        "🎮 Perfil Gaming": "🎮 Perfil Gaming",
+        "💼 Trabajo / Estudio": "💼 Trabalho / Estudo",
+        "🔋 Ahorro / Silencioso": "🔋 Economia / Silencioso"
       }
     };
 
@@ -2265,7 +2304,7 @@ const THEMES = {
       const target = lang || "es";
       document.documentElement.lang = target;
       const map = I18N_PHRASES[target] || {};
-      const sel = ".nav-label, .section-title, .section-sub, .card-tag > span:first-child, th, button, option, label.sub-capsule > span";
+      const sel = ".nav-label, .section-title, .section-sub, .card-tag > span:first-child, th, button, option, label.sub-capsule > span, .onboard-label, #onboard-title";
       document.querySelectorAll(sel).forEach(el => {
         if (el.children.length > 0) return;
         const cur = el.textContent.trim().replace(/\s+/g, " ");
@@ -2438,23 +2477,57 @@ const THEMES = {
       }
     });
 
-    // Universal Onboarding Wizard (#5)
+    // Universal Onboarding Wizard v2 (#5 + v10.5)
+    function syncOnboardingPills() {
+      const curLang = currentLang();
+      const curSurf = (currentSettings && currentSettings.surface_mode) || document.documentElement.dataset.surface || "obsidian";
+      document.querySelectorAll("[data-onboard-lang]").forEach(b => b.classList.toggle("active", b.dataset.onboardLang === curLang));
+      document.querySelectorAll("[data-onboard-surface]").forEach(b => b.classList.toggle("active", b.dataset.onboardSurface === curSurf));
+    }
+
     async function openOnboardingWizard() {
       const bd = document.getElementById("onboard-backdrop");
       const txt = document.getElementById("onboard-hw-text");
+      const grid = document.getElementById("onboard-hw-grid");
       bd.classList.add("open");
-      txt.textContent = "Detectando hardware de este equipo...";
+      syncOnboardingPills();
+      txt.textContent = t("Detectando hardware de este equipo...");
+      if (grid) grid.innerHTML = "";
       const d = await api("/api/system/hardware-profile");
       if (d.ok && d.profile) {
         const p = d.profile;
-        txt.textContent =
-          `Equipo: ${p.pc_name} (${p.is_laptop ? "Laptop / Portátil" : "PC de Escritorio"})\n` +
-          `Sistema: ${p.os_caption}\n` +
-          `CPU: ${p.cpu_name} (${p.cpu_threads} hilos)\n` +
-          `RAM: ${p.ram_total_gb} GB · GPUs: ${(p.gpus || []).join(" + ") || "Detectada"}\n\n` +
-          `Elige un perfil inicial para optimizar Valkyrie-PC en este equipo:`;
+        const monHz = (lastTelemetry && lastTelemetry.gpu && lastTelemetry.gpu.monitor_res_hz) || p.monitor_res_hz || "Detectado";
+        const pcType = p.is_laptop ? "Laptop / Portátil" : "PC de Escritorio";
+        txt.textContent = `${p.pc_name} · ${pcType} · ${p.os_caption}`;
+        if (grid) {
+          grid.innerHTML = `
+            <div class="spec-item"><span class="spec-label">CPU</span><span class="spec-val">${esc(p.cpu_name)} (${esc(p.cpu_threads)} hilos)</span></div>
+            <div class="spec-item"><span class="spec-label">GPU</span><span class="spec-val">${esc((p.gpus || []).join(" + ") || "Detectada")}</span></div>
+            <div class="spec-item"><span class="spec-label">RAM</span><span class="spec-val">${esc(p.ram_total_gb)} GB</span></div>
+            <div class="spec-item"><span class="spec-label">Monitor / Tipo</span><span class="spec-val">${esc(monHz)} · ${esc(pcType)}</span></div>`;
+        }
       }
     }
+    document.querySelectorAll("[data-onboard-lang]").forEach(b => {
+      b.addEventListener("click", () => {
+        const lang = b.dataset.onboardLang;
+        const sel = document.getElementById("sel-lang");
+        if (sel) sel.value = lang;
+        if (currentSettings) currentSettings.lang = lang;
+        applyPhaseAVisuals(currentSettings || { lang, surface_mode: document.documentElement.dataset.surface || "obsidian" });
+        syncOnboardingPills();
+      });
+    });
+    document.querySelectorAll("[data-onboard-surface]").forEach(b => {
+      b.addEventListener("click", () => {
+        const surf = b.dataset.onboardSurface;
+        const sel = document.getElementById("sel-surface-mode");
+        if (sel) sel.value = surf;
+        document.documentElement.dataset.surface = surf;
+        if (currentSettings) currentSettings.surface_mode = surf;
+        syncOnboardingPills();
+      });
+    });
     document.getElementById("btn-open-onboard").addEventListener("click", openOnboardingWizard);
     document.getElementById("onboard-close").addEventListener("click", () => {
       document.getElementById("onboard-backdrop").classList.remove("open");
