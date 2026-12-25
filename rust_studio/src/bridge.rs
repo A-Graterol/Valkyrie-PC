@@ -176,23 +176,76 @@ pub fn load_directx_gpu_bindings() -> HashMap<String, bool> {
     map
 }
 
-/// Recorta Working Sets ociosos en segundo plano y limpia DNS usando el puente Python ultraligero.
+/// Recorta Working Sets ociosos en segundo plano usando Win32 nativo (`SetProcessWorkingSetSize`)
+/// y limpia la caché DNS sin ninguna dependencia de Python.
 pub fn trigger_python_safe_heal() -> String {
-    let py = r"P:\Analizador de pc\.venv\Scripts\python.exe";
-    let cli = r"P:\Analizador de pc\cli.py";
-    if let Ok(out) = Command::new(py)
-        .args([cli, "heal-safe"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    {
-        let raw = String::from_utf8_lossy(&out.stdout);
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
-            let ram = v.get("freed_ram_mb").and_then(|x| x.as_f64()).unwrap_or(0.0);
-            let procs = v.get("trimmed_processes").and_then(|x| x.as_u64()).unwrap_or(0);
-            return format!("RAM optimizada: +{:.1} MB libres ({} procesos recortados) + DNS limpio.", ram, procs);
+    use sysinfo::{ProcessesToUpdate, System};
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> isize;
+        fn SetProcessWorkingSetSize(
+            hProcess: isize,
+            dwMinimumWorkingSetSize: usize,
+            dwMaximumWorkingSetSize: usize,
+        ) -> i32;
+        fn CloseHandle(hObject: isize) -> i32;
+    }
+
+    const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
+    const PROCESS_SET_QUOTA: u32 = 0x0100;
+    const PROTECTED: &[&str] = &[
+        "system",
+        "registry",
+        "smss.exe",
+        "csrss.exe",
+        "wininit.exe",
+        "services.exe",
+        "lsass.exe",
+        "dwm.exe",
+        "memory compression",
+    ];
+
+    let self_pid = std::process::id();
+    let mut sys = System::new();
+    sys.refresh_memory();
+    let used_before = sys.used_memory();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+
+    let mut trimmed: u64 = 0;
+    for (pid, proc_info) in sys.processes() {
+        let pid_u32 = pid.as_u32();
+        if pid_u32 <= 4 || pid_u32 == self_pid {
+            continue;
+        }
+        let pname = proc_info.name().to_string_lossy().to_ascii_lowercase();
+        if PROTECTED.contains(&pname.as_str()) {
+            continue;
+        }
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, 0, pid_u32);
+            if handle != 0 {
+                if SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX) != 0 {
+                    trimmed += 1;
+                }
+                CloseHandle(handle);
+            }
         }
     }
-    "Optimización de RAM ejecutada.".into()
+
+    let _ = Command::new("ipconfig.exe")
+        .arg("/flushdns")
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    sys.refresh_memory();
+    let used_after = sys.used_memory();
+    let freed_mb = used_before.saturating_sub(used_after) as f64 / (1024.0 * 1024.0);
+
+    format!(
+        "RAM optimizada (Win32 nativo): +{:.1} MB libres ({} procesos recortados) + DNS limpio.",
+        freed_mb, trimmed
+    )
 }
 
 /// Envía diagnóstico forense actual al Telegram de Andrés a través del puente Python <-> JARVIS (192.168.101.50).

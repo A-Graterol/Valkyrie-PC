@@ -230,9 +230,36 @@
     html[data-surface="light"] .card,
     html[data-surface="light"] .table-card,
     html[data-surface="light"] .modal,
+    html[data-surface="light"] .vk-modal,
     html[data-surface="light"] .cmdk-box {
       background: #ffffff;
       box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+    }
+    html[data-surface="light"] .vk-modal {
+      box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22);
+    }
+    html[data-surface="light"] .vk-modal-title {
+      color: #0f172a;
+    }
+    html[data-surface="light"] .vk-modal-body {
+      color: #475569;
+    }
+    html[data-surface="light"] .sub-capsule,
+    html[data-surface="light"] .spec-item,
+    html[data-surface="light"] .dns-item {
+      background: #f8fafc;
+      border-color: rgba(15, 23, 42, 0.12);
+      color: #0f172a;
+    }
+    html[data-surface="light"] .pill-tab {
+      background: #f1f5f9;
+      color: #334155;
+      border-color: rgba(15, 23, 42, 0.14);
+    }
+    html[data-surface="light"] .pill-tab.active {
+      background: rgba(2, 132, 199, 0.14);
+      color: #0369a1;
+      border-color: rgba(2, 132, 199, 0.45);
     }
     html[data-surface="light"] .sleek-table th {
       background: #f1f5f9;
@@ -305,6 +332,34 @@
     }
     html[data-surface="light"] .badge-amber {
       color: #b45309;
+    }
+    html[data-surface="light"] .badge-accent {
+      background: rgba(2, 132, 199, 0.12);
+      color: #0369a1;
+      border-color: rgba(2, 132, 199, 0.35);
+    }
+    html[data-surface="light"] .badge-danger {
+      background: rgba(225, 29, 72, 0.12);
+      color: #be123c;
+      border-color: rgba(225, 29, 72, 0.32);
+    }
+    html[data-surface="light"] .spark-tooltip {
+      background: rgba(255, 255, 255, 0.97);
+      color: #0f172a;
+      border-color: rgba(2, 132, 199, 0.45);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+    }
+    html[data-surface="amoled"] .vk-modal,
+    html[data-surface="amoled"] .spark-tooltip {
+      background: #050508;
+    }
+    html[data-surface="matte"] .vk-modal,
+    html[data-surface="matte"] .spark-tooltip {
+      background: #1b212d;
+    }
+    html[data-surface="cybergrid"] .spark-tooltip {
+      background: rgba(6, 12, 26, 0.96);
+      box-shadow: 0 0 18px var(--accent-soft);
     }
     html[data-surface="light"] .toast {
       background: #0f172a;
@@ -1555,3 +1610,68 @@
 }
 .spark-tooltip.visible { opacity: 1; }
 svg.spark { cursor: crosshair; }
+
+/* v9.1 DNS Benchmark, Hardware Spec Sheet & Power Manager */
+.dns-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.dns-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  background: var(--bg-subcard);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.dns-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dns-item-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.spec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.spec-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 13px;
+  background: var(--bg-subcard);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.spec-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.spec-val {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-main);
+  word-break: break-word;
+  line-height: 1.45;
+}
+.power-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.power-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+}

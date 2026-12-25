@@ -9,6 +9,7 @@ mod phase_b;
 mod phase_c;
 mod phase_d;
 mod phase_e;
+mod phase_f;
 mod profiles;
 mod scanner;
 mod sensors;
@@ -1628,7 +1629,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
 
         ("GET", "/api/app/version") => {
             let feed = state.lock().unwrap().settings.update_feed_url.clone();
-            let upd = phase_e::check_for_updates("9.0.0-Pro", &feed);
+            let upd = phase_e::check_for_updates("9.1.0-Pro", &feed);
             send_json(stream, json!({
                 "ok": true,
                 "current_version": upd.current_version,
@@ -2010,6 +2011,72 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<EngineState>>, proxy: E
         ("POST", "/api/repair/full-auto") => {
             match phase_e::run_full_system_repair() {
                 Ok(msg) => send_json(stream, json!({ "ok": true, "message": format!("🛠️ {}", msg) })),
+                Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
+            }
+        }
+
+        // =====================================================================
+        // FASE F (v9.1): DNS BENCHMARK, RESTORE POINTS, HARDWARE SPECS & POWER
+        // =====================================================================
+        ("GET", "/api/dns/benchmark") => {
+            let rep = phase_f::benchmark_dns_servers();
+            send_json(stream, json!({
+                "ok": true,
+                "active_adapter": rep.active_adapter,
+                "current_dns": rep.current_dns,
+                "recommended": rep.recommended,
+                "servers": rep.servers
+            }));
+        }
+
+        ("POST", "/api/dns/set") => {
+            let preset = serde_json::from_slice::<serde_json::Value>(body_slice)
+                .ok()
+                .and_then(|v| v.get("preset").and_then(|x| x.as_str()).map(|s| s.to_string()))
+                .unwrap_or_default();
+            match phase_f::set_system_dns(&preset) {
+                Ok(msg) => send_json(stream, json!({ "ok": true, "message": msg })),
+                Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
+            }
+        }
+
+        ("GET", "/api/restore/list") => {
+            send_json(stream, json!({ "ok": true, "points": phase_f::list_restore_points() }));
+        }
+
+        ("POST", "/api/restore/create") => {
+            let desc = serde_json::from_slice::<serde_json::Value>(body_slice)
+                .ok()
+                .and_then(|v| v.get("description").and_then(|x| x.as_str()).map(|s| s.to_string()))
+                .unwrap_or_default();
+            match phase_f::create_restore_point(&desc) {
+                Ok(msg) => send_json(stream, json!({
+                    "ok": true,
+                    "message": msg,
+                    "points": phase_f::list_restore_points()
+                })),
+                Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
+            }
+        }
+
+        ("GET", "/api/system/specs") => {
+            send_json(stream, json!({ "ok": true, "specs": phase_f::get_hardware_spec_sheet() }));
+        }
+
+        ("GET", "/api/power/features") => {
+            send_json(stream, json!({ "ok": true, "features": phase_f::get_power_features() }));
+        }
+
+        ("POST", "/api/power/features") => {
+            let v = serde_json::from_slice::<serde_json::Value>(body_slice).unwrap_or(json!({}));
+            let feature = v.get("feature").and_then(|x| x.as_str()).unwrap_or("");
+            let enable = v.get("enable").and_then(|x| x.as_bool()).unwrap_or(false);
+            match phase_f::set_power_feature(feature, enable) {
+                Ok(msg) => send_json(stream, json!({
+                    "ok": true,
+                    "message": msg,
+                    "features": phase_f::get_power_features()
+                })),
                 Err(e) => send_json(stream, json!({ "ok": false, "error": e })),
             }
         }

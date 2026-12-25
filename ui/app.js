@@ -1878,7 +1878,18 @@ const THEMES = {
         "⚙️ Configuración": "⚙️ Settings",
         "🧩 AUDITOR DE DRIVERS & REPARACIÓN 1-CLIC (v9.0)": "🧩 DRIVER AUDITOR & 1-CLICK REPAIR (v9.0)",
         "🔍 Auditar Drivers": "🔍 Audit Drivers",
-        "🛠️ Reparación Completa 1-Clic": "🛠️ 1-Click Full Repair"
+        "🛠️ Reparación Completa 1-Clic": "🛠️ 1-Click Full Repair",
+        "⚡ BENCHMARK DNS & CAMBIO RÁPIDO 1-CLIC (v9.1)": "⚡ DNS BENCHMARK & 1-CLICK SWITCHER (v9.1)",
+        "📡 Medir Latencia DNS": "📡 Benchmark DNS Latency",
+        "♻️ Restaurar Auto (DHCP)": "♻️ Reset Auto (DHCP)",
+        "🖥️ FICHA TÉCNICA UNIVERSAL DE HARDWARE (v9.1)": "🖥️ UNIVERSAL HARDWARE SPEC SHEET (v9.1)",
+        "🔄 Cargar Ficha": "🔄 Load Specs",
+        "📋 Copiar Ficha": "📋 Copy Spec Sheet",
+        "🛡️ PUNTOS DE RESTAURACIÓN DE WINDOWS": "🛡️ WINDOWS RESTORE POINTS",
+        "🔄 Listar": "🔄 List",
+        "➕ Crear Punto": "➕ Create Point",
+        "🔋 GESTOR DE ENERGÍA, HIBERNACIÓN Y RENDIMIENTO": "🔋 POWER, HIBERNATION & PERFORMANCE MANAGER",
+        "🔄 Consultar": "🔄 Check Status"
       },
       pt: {
         "MÓDULOS DE INGENIERÍA": "MÓDULOS DE ENGENHARIA",
@@ -2011,7 +2022,18 @@ const THEMES = {
         "⚙️ Configuración": "⚙️ Configurações",
         "🧩 AUDITOR DE DRIVERS & REPARACIÓN 1-CLIC (v9.0)": "🧩 AUDITOR DE DRIVERS & REPARO 1-CLIQUE (v9.0)",
         "🔍 Auditar Drivers": "🔍 Auditar Drivers",
-        "🛠️ Reparación Completa 1-Clic": "🛠️ Reparo Completo 1-Clique"
+        "🛠️ Reparación Completa 1-Clic": "🛠️ Reparo Completo 1-Clique",
+        "⚡ BENCHMARK DNS & CAMBIO RÁPIDO 1-CLIC (v9.1)": "⚡ BENCHMARK DNS & TROCA RÁPIDA 1-CLIQUE (v9.1)",
+        "📡 Medir Latencia DNS": "📡 Medir Latência DNS",
+        "♻️ Restaurar Auto (DHCP)": "♻️ Restaurar Auto (DHCP)",
+        "🖥️ FICHA TÉCNICA UNIVERSAL DE HARDWARE (v9.1)": "🖥️ FICHA TÉCNICA UNIVERSAL DE HARDWARE (v9.1)",
+        "🔄 Cargar Ficha": "🔄 Carregar Ficha",
+        "📋 Copiar Ficha": "📋 Copiar Ficha",
+        "🛡️ PUNTOS DE RESTAURACIÓN DE WINDOWS": "🛡️ PONTOS DE RESTAURAÇÃO DO WINDOWS",
+        "🔄 Listar": "🔄 Listar",
+        "➕ Crear Punto": "➕ Criar Ponto",
+        "🔋 GESTOR DE ENERGÍA, HIBERNACIÓN Y RENDIMIENTO": "🔋 GERENCIADOR DE ENERGIA, HIBERNAÇÃO E DESEMPENHO",
+        "🔄 Consultar": "🔄 Consultar"
       }
     };
 
@@ -2660,6 +2682,9 @@ const THEMES = {
         loadMobileStatus();
         loadPathEntries();
         loadBsodAnalysis();
+        loadSystemSpecs();
+        loadRestorePoints();
+        loadPowerFeatures();
       }
     }
 
@@ -2786,3 +2811,220 @@ const THEMES = {
 
     if ($id("btn-drivers-scan")) $id("btn-drivers-scan").addEventListener("click", () => withBusy("btn-drivers-scan", auditDrivers));
     if ($id("btn-full-repair")) $id("btn-full-repair").addEventListener("click", () => withBusy("btn-full-repair", runFullRepair));
+
+    // =====================================================================
+    // v9.1: DNS BENCHMARK, RESTORE POINTS, HARDWARE SPEC SHEET & POWER MANAGER
+    // =====================================================================
+    let lastSpecSheetText = "";
+
+    async function runDnsBenchmark() {
+      const box = $id("dns-bench-grid");
+      if (!box) return;
+      box.innerHTML = `<div class="sub-capsule"><span class="text-muted">Midiendo latencia a Cloudflare, Google, Quad9, AdGuard y OpenDNS…</span></div>`;
+      const d = await api("/api/dns/benchmark");
+      const list = d.servers || d.results || d.dns || [];
+      if (!list.length) {
+        box.innerHTML = `<div class="sub-capsule"><span class="text-muted">${esc(d.error || "No se obtuvieron resultados de latencia DNS.")}</span></div>`;
+        return;
+      }
+      const reachable = list
+        .map(s => Number(s.latency_ms ?? s.avg_ms ?? s.ms ?? s.ping_ms ?? -1))
+        .filter(ms => ms > 0);
+      const bestMs = reachable.length ? Math.min(...reachable) : -1;
+
+      box.innerHTML = list.map(s => {
+        const preset = String(s.preset || s.id || s.name || "").toLowerCase().replace(/\s+/g, "");
+        const ms = Number(s.latency_ms ?? s.avg_ms ?? s.ms ?? s.ping_ms ?? -1);
+        const ok = s.reachable !== false && ms > 0;
+        const isBest = ok && ms === bestMs;
+        const badgeCls = !ok ? "badge-danger" : ms < 25 ? "badge-emerald" : ms < 60 ? "badge-amber" : "badge-dim";
+        const ip = s.primary || s.ip || s.address || "";
+        return `
+          <div class="dns-item">
+            <div class="dns-item-head">
+              <strong>${esc(s.name || preset)}</strong>
+              <span class="badge ${badgeCls}">${ok ? `${Math.round(ms)} ms` : "Sin respuesta"}</span>
+            </div>
+            <div class="mono text-muted">${esc(ip)}${s.secondary ? ` · ${esc(s.secondary)}` : ""}</div>
+            <div class="dns-item-foot">
+              ${isBest ? `<span class="badge badge-accent">🏆 Más rápido</span>` : `<span class="text-muted">${esc(s.note || "IPv4")}</span>`}
+              <button type="button" class="btn btn-emerald btn-sm" data-dns-preset="${esc(preset)}">⚡ Aplicar</button>
+            </div>
+          </div>`;
+      }).join("");
+      if (d.active_adapter) toast(`📡 Benchmark DNS listo (${d.active_adapter}).`);
+    }
+
+    async function applyDnsPreset(preset) {
+      const label = preset === "auto" ? "Auto (DHCP)" : preset.toUpperCase();
+      const ok = await vkConfirm({
+        title: `Cambiar DNS del Sistema → ${label}`,
+        body: preset === "auto"
+          ? "Restaurará la configuración DNS automática (DHCP) en tu adaptador de red activo."
+          : `Aplicará los servidores DNS de ${label} en tu adaptador de red activo. Puedes revertirlo a Auto (DHCP) en 1 clic.`,
+        confirmText: "Aplicar DNS"
+      });
+      if (!ok.confirmed) return;
+      const r = await api("/api/dns/set", "POST", { preset });
+      toast(r.message || r.error || (r.ok ? `DNS actualizado a ${label}.` : "No se pudo cambiar el DNS."));
+    }
+
+    async function loadRestorePoints() {
+      const box = $id("restore-list-box");
+      if (!box) return;
+      const d = await api("/api/restore/list");
+      const pts = d.points || d.restore_points || d.items || [];
+      box.innerHTML = pts.length
+        ? pts.map(p => `
+            <div class="sub-capsule">
+              <span class="mono"><strong>#${esc(p.sequence_number ?? p.id ?? "?")}</strong> · ${esc(p.description || "Punto de restauración")}<br><span class="text-muted">${esc(p.creation_time || p.date || p.created_at || "")}</span></span>
+              <span class="badge badge-dim">${esc(p.type || p.restore_type || "Sistema")}</span>
+            </div>`).join("")
+        : `<div class="sub-capsule"><span class="text-muted">${esc(d.message || d.error || "No hay puntos de restauración registrados o Protección del sistema está desactivada.")}</span></div>`;
+    }
+
+    async function createRestorePoint() {
+      const input = $id("restore-desc-input");
+      const description = (input && input.value.trim()) || "Valkyrie-PC Respaldo Manual";
+      const ok = await vkConfirm({
+        title: "Crear Punto de Restauración de Windows",
+        body: `Se creará un punto de restauración del sistema con el nombre:\n"${description}"\n\nRequiere permisos de Administrador y puede tardar unos segundos.`,
+        confirmText: "Crear Punto"
+      });
+      if (!ok.confirmed) return;
+      const r = await api("/api/restore/create", "POST", { description });
+      toast(r.message || r.error || (r.ok ? "Punto de restauración creado." : "No se pudo crear el punto."));
+      if (r.ok) {
+        if (input) input.value = "";
+        loadRestorePoints();
+      }
+    }
+
+    function fmtSpecValue(val) {
+      if (val == null || val === "") return "—";
+      if (Array.isArray(val)) {
+        return val.map(v => typeof v === "object" && v !== null
+          ? Object.values(v).filter(Boolean).join(" · ")
+          : String(v)
+        ).join("\n");
+      }
+      if (typeof val === "object") {
+        return Object.entries(val).map(([k, v]) => `${k}: ${v}`).join(" · ");
+      }
+      return String(val);
+    }
+
+    async function loadSystemSpecs() {
+      const box = $id("specs-grid");
+      if (!box) return;
+      const d = await api("/api/system/specs");
+      const s = d.specs || d.data || d;
+      if (!s || d.ok === false) {
+        box.innerHTML = `<div class="sub-capsule"><span class="text-muted">${esc(d.error || "No se pudo leer la ficha técnica.")}</span></div>`;
+        return;
+      }
+      const rows = [
+        ["CPU", fmtSpecValue(s.cpu || s.processor)],
+        ["Placa Base", fmtSpecValue(s.motherboard || s.board)],
+        ["BIOS / UEFI", fmtSpecValue(s.bios)],
+        ["Memoria RAM", fmtSpecValue(s.ram_modules || s.ram || s.memory)],
+        ["Tarjetas Gráficas (GPU)", fmtSpecValue(s.gpus || s.gpu)],
+        ["Sistema Operativo", fmtSpecValue(s.os || s.os_build || s.windows)],
+        ["Discos / Almacenamiento", fmtSpecValue(s.disks || s.storage)]
+      ].filter(([, v]) => v && v !== "—");
+
+      lastSpecSheetText = rows.map(([k, v]) => `${k}: ${v.replace(/\n/g, " | ")}`).join("\n");
+      box.innerHTML = rows.length
+        ? rows.map(([label, val]) => `
+            <div class="spec-item">
+              <span class="spec-label">${esc(label)}</span>
+              <span class="spec-val">${esc(val).replace(/\n/g, "<br>")}</span>
+            </div>`).join("")
+        : `<div class="sub-capsule"><span class="text-muted">Sin datos de hardware disponibles.</span></div>`;
+    }
+
+    async function copySystemSpecs() {
+      if (!lastSpecSheetText) await loadSystemSpecs();
+      if (!lastSpecSheetText) return toast("No hay ficha técnica cargada para copiar.");
+      try {
+        await navigator.clipboard.writeText(lastSpecSheetText);
+        toast("📋 Ficha técnica copiada al portapapeles.");
+      } catch {
+        toast("No se pudo acceder al portapapeles.");
+      }
+    }
+
+    async function loadPowerFeatures() {
+      const box = $id("power-features-box");
+      if (!box) return;
+      const d = await api("/api/power/features");
+      const f = d.features || d;
+      const hibOn = Boolean(f.hibernation ?? f.hibernation_enabled);
+      const fastOn = Boolean(f.fast_startup ?? f.fast_startup_enabled);
+      const ultOn = Boolean(f.ultimate_plan ?? f.ultimate_performance_unlocked ?? f.ultimate_unlocked);
+
+      const items = [
+        {
+          key: "hibernation",
+          title: "Hibernación (hiberfil.sys)",
+          desc: "Desactivarla libera varios GB de espacio en disco C:.",
+          enabled: hibOn,
+          canToggleOff: true
+        },
+        {
+          key: "fast_startup",
+          title: "Inicio Rápido (Fast Startup)",
+          desc: "Acelera el arranque en frío de Windows (HiberbootEnabled).",
+          enabled: fastOn,
+          canToggleOff: true
+        },
+        {
+          key: "ultimate_plan",
+          title: "Plan Máximo Rendimiento (Ultimate Performance)",
+          desc: "Desbloquea el esquema de energía oculto de estación de trabajo.",
+          enabled: ultOn,
+          canToggleOff: false
+        }
+      ];
+
+      box.innerHTML = items.map(it => `
+        <div class="sub-capsule">
+          <div class="power-meta">
+            <strong>${esc(it.title)}</strong>
+            <span class="power-desc">${esc(it.desc)}</span>
+          </div>
+          <div class="row-actions">
+            <span class="badge ${it.enabled ? "badge-emerald" : "badge-dim"}">${it.enabled ? "ACTIVO" : "INACTIVO"}</span>
+            ${it.canToggleOff
+              ? `<button type="button" class="btn btn-sm ${it.enabled ? "btn-amber" : "btn-emerald"}" data-power-feat="${it.key}" data-power-enable="${it.enabled ? "false" : "true"}">${it.enabled ? "Desactivar" : "Activar"}</button>`
+              : `<button type="button" class="btn btn-sm btn-primary" data-power-feat="${it.key}" data-power-enable="true">${it.enabled ? "Re-aplicar" : "Desbloquear"}</button>`}
+          </div>
+        </div>`).join("");
+    }
+
+    async function togglePowerFeature(feature, enable) {
+      const r = await api("/api/power/features", "POST", { feature, enable });
+      toast(r.message || r.error || (r.ok ? "Configuración de energía actualizada." : "No se pudo aplicar el cambio."));
+      loadPowerFeatures();
+    }
+
+    if ($id("btn-dns-bench")) $id("btn-dns-bench").addEventListener("click", () => withBusy("btn-dns-bench", runDnsBenchmark));
+    if ($id("btn-dns-auto")) $id("btn-dns-auto").addEventListener("click", () => withBusy("btn-dns-auto", () => applyDnsPreset("auto")));
+    if ($id("dns-bench-grid")) {
+      $id("dns-bench-grid").addEventListener("click", e => {
+        const b = e.target.closest("[data-dns-preset]");
+        if (b) applyDnsPreset(b.dataset.dnsPreset);
+      });
+    }
+    if ($id("btn-restore-list")) $id("btn-restore-list").addEventListener("click", () => withBusy("btn-restore-list", loadRestorePoints));
+    if ($id("btn-restore-create")) $id("btn-restore-create").addEventListener("click", () => withBusy("btn-restore-create", createRestorePoint));
+    if ($id("btn-specs-load")) $id("btn-specs-load").addEventListener("click", () => withBusy("btn-specs-load", loadSystemSpecs));
+    if ($id("btn-specs-copy")) $id("btn-specs-copy").addEventListener("click", () => withBusy("btn-specs-copy", copySystemSpecs));
+    if ($id("btn-power-load")) $id("btn-power-load").addEventListener("click", () => withBusy("btn-power-load", loadPowerFeatures));
+    if ($id("power-features-box")) {
+      $id("power-features-box").addEventListener("click", e => {
+        const b = e.target.closest("[data-power-feat]");
+        if (!b) return;
+        togglePowerFeature(b.dataset.powerFeat, b.dataset.powerEnable === "true");
+      });
+    }
